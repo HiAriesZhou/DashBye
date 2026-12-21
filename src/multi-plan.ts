@@ -53,6 +53,8 @@ function validEdge(value: unknown): value is EdgePlan {
     && ['productIdHash', 'artifactSha256', 'version', 'approvalHash'].every(key => typeof value[key] === 'string')
     && Array.isArray(value.operations) && value.operations.every(operation => record(operation)
       && operation.area === 'package' && operation.action === 'upload' && operation.field === 'draftPackage' && typeof operation.after === 'string')
+    && (value.recovery === undefined || (record(value.recovery) && ['pending', 'unknown', 'failed'].includes(String(value.recovery.state))
+      && typeof value.recovery.recordHash === 'string' && /^[a-f0-9]{64}$/.test(value.recovery.recordHash)))
     && strings(value.blocking);
 }
 
@@ -113,7 +115,8 @@ export function formatMultiPlan(plan: Pick<MultiPlan, 'stores' | 'pending'>, tar
 }
 
 function formatEdge(plan: EdgePlan): string {
-  const lines = [plan.operations.length ? `Package ${plan.version} → draft submission` : `Package ${plan.version} is already in the draft submission`];
+  const lines = [plan.recovery?.state === 'pending' ? `Resume status check for package ${plan.version}; no package will be uploaded`
+    : plan.operations.length ? `Package ${plan.version} → draft submission` : `Package ${plan.version} was previously uploaded by DashBye`];
   for (const reason of plan.blocking) lines.push(`Blocked: ${reason}`);
   lines.push('Store listing and publishing stay in Partner Center.');
   return lines.join('\n');
@@ -141,7 +144,7 @@ export function confirmQuestion(plan: Pick<MultiPlan, 'stores'>): string {
   const { chrome, edge, firefox } = plan.stores;
   const parts = [
     ...(chrome ? [chrome.operations.length ? 'save these changes to the Dashboard draft' : 'verify the draft and record the release lock'] : []),
-    ...(edge?.operations.length ? ['upload the Edge package to its draft'] : []),
+    ...(edge?.operations.length ? [edge.recovery?.state === 'pending' ? 'resume the Edge upload status check' : 'upload the Edge package to its draft'] : []),
     ...(firefox ? [firefox.mode === 'listing' ? 'update the AMO listing' : chrome ? 'validate the Firefox package on AMO' : 'upload the Firefox package to AMO for validation'] : []),
   ];
   const sentence = parts.join(' and ') || 'continue';

@@ -26,7 +26,7 @@ import { normalizeLoopbackEndpoint, publicErrorMessage } from './security.js';
 import { askYesNo, openDashboard } from './session.js';
 import { loadAmoCredentials, loadEdgeCredentials } from './credentials.js';
 import { EdgeClient } from './stores/edge/api.js';
-import { planEdge, uploadEdgeDraft, verifyEdge, type EdgePlan, type EdgeUploadRecord } from './stores/edge/index.js';
+import { parseEdgeUploadRecord, planEdge, uploadEdgeDraft, verifyEdge, type EdgePlan, type EdgeUploadRecord } from './stores/edge/index.js';
 import { AmoClient } from './stores/firefox/amo.js';
 import { AmoWriter } from './stores/firefox/amo-write.js';
 import { applyFirefoxListing, planFirefox, uploadFirefoxForValidation, verifyFirefox } from './stores/firefox/index.js';
@@ -166,8 +166,20 @@ const amoClient = async () => new AmoClient(await loadAmoCredentials());
 
 const chromeTargets = (workspace: LoadedWorkspace | null) => workspace ? { chrome: workspace.config.target } : {};
 
-const lastEdgeUpload = async (configPath: string): Promise<EdgeUploadRecord | null> =>
-  JSON.parse(await readFile(statePath(configPath, 'edge-upload.json'), 'utf8').catch(() => 'null')) as EdgeUploadRecord | null;
+async function lastEdgeUpload(configPath: string): Promise<EdgeUploadRecord | null> {
+  let contents: string;
+  try {
+    contents = await readFile(statePath(configPath, 'edge-upload.json'), 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw new Error('cannot read the Edge upload state; confirm the pending operation in Partner Center before retrying');
+  }
+  try {
+    return parseEdgeUploadRecord(JSON.parse(contents));
+  } catch {
+    throw new Error('invalid Edge upload state; confirm the pending operation in Partner Center before retrying');
+  }
+}
 
 type Planned = { combined: MultiPlan; workspace: LoadedWorkspace | null; remote: ReturnType<typeof publicDashboardState> | null };
 
@@ -315,7 +327,7 @@ type StoreResult = {
 function describeResult(entry: StoreResult): string {
   if (entry.result === 'failed') return `failed: ${entry.error}`;
   if (entry.result === 'draft_uploaded') return `uploaded ${entry.version} to the draft submission. Review the listing and publish in Partner Center.`;
-  if (entry.result === 'unchanged') return `package ${entry.version} is already in the draft submission; nothing was uploaded.`;
+  if (entry.result === 'unchanged') return `package ${entry.version} was previously uploaded by DashBye; nothing was uploaded.`;
   if (entry.result === 'upload_failed') return `Edge rejected the package (${entry.errorCode ?? 'no error code'}). Nothing was published.`;
   if (entry.result === 'saved_and_reread' && entry.manualChanges !== undefined) {
     const manual = entry.manualChanges.length ? ` Update by hand in AMO Developer Hub: ${entry.manualChanges.join(', ')}.` : '';
@@ -367,10 +379,10 @@ async function executePlan(args: Args, configPath: string, approved: MultiPlan, 
   if (edge && !edge.operations.length) results.edge = { result: 'unchanged', version: edge.version };
   else if (edge && edgeCredentials) {
     try {
-      results.edge = await uploadEdgeDraft(setup.targets.edge!, new EdgeClient(edgeCredentials), edge);
-      if (results.edge.result === 'draft_uploaded') {
-        await writePrivateFile(statePath(configPath, 'edge-upload.json'), `${JSON.stringify({ productIdHash: edge.productIdHash, artifactSha256: edge.artifactSha256 })}\n`);
-      }
+      results.edge = await uploadEdgeDraft(setup.targets.edge!, new EdgeClient(edgeCredentials), edge, {
+        record: await lastEdgeUpload(configPath),
+        onRecord: record => writePrivateFile(statePath(configPath, 'edge-upload.json'), `${JSON.stringify(record)}\n`),
+      });
     } catch (error) {
       results.edge = { result: 'failed', error: publicErrorMessage(error) };
     }

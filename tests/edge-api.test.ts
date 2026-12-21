@@ -74,3 +74,32 @@ test('refuses an upload response without an operation location', async () => {
   const { impl } = edgeFetch([], new Response(null, { status: 202 }));
   await assert.rejects(new EdgeClient(credentials, impl).uploadDraftPackage(product, new Uint8Array([1])), /did not return an operation/);
 });
+
+test('records an accepted upload before any status request', async () => {
+  const events: string[] = [];
+  const impl = (async (_input: string | URL | Request, init?: RequestInit) => {
+    events.push(init?.method ?? 'GET');
+    if (init?.method === 'POST') return new Response(null, { status: 202, headers: { Location: 'op-accepted' } });
+    assert.deepEqual(events, ['POST', 'record op-accepted', 'GET']);
+    return Response.json({ status: 'Succeeded' });
+  }) as typeof fetch;
+  const options = { sleep: async () => {}, onAccepted: async (id: string) => { events.push(`record ${id}`); } };
+  await new EdgeClient(credentials, impl).uploadDraftPackage(product, new Uint8Array([1]), options);
+  assert.deepEqual(events, ['POST', 'record op-accepted', 'GET']);
+});
+
+test('does not poll if persisting the accepted operation fails', async () => {
+  const { calls, impl } = edgeFetch(['Succeeded']);
+  await assert.rejects(new EdgeClient(credentials, impl).uploadDraftPackage(product, new Uint8Array([1]), {
+    onAccepted: async () => { throw new Error('cannot save operation'); },
+  }), /cannot save operation/);
+  assert.deepEqual(calls.map(call => call.method), ['POST']);
+});
+
+test('resumes an operation using only its identifier at the fixed endpoint', async () => {
+  const { calls, impl } = edgeFetch(['Succeeded']);
+  await new EdgeClient(credentials, impl).pollDraftPackage(product, 'op-existing', { sleep: async () => {} });
+  assert.deepEqual(calls.map(call => `${call.method} ${call.path}`), [`GET /v1/products/${product}/submissions/draft/package/operations/op-existing`]);
+  await assert.rejects(new EdgeClient(credentials, impl).pollDraftPackage(product, '../other-product'), /invalid operation/);
+  assert.equal(calls.length, 1);
+});
