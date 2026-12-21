@@ -9,7 +9,7 @@ const desired: FirefoxDesired = {
   categories: ['other'], screenshotHashes: ['s1'],
 };
 const remote: FirefoxRemote = {
-  slug: 'x-toc', currentVersion: '1.1.0', summary: 'Summary', description: 'Body', homepageUrl: 'https://example.com',
+  slug: 'x-toc', defaultLocale: 'en-US', currentVersion: '1.1.0', summary: 'Summary', description: 'Body', homepageUrl: 'https://example.com',
   supportUrl: null, supportEmail: null, categories: ['other'], screenshotHashes: ['s1'],
 };
 

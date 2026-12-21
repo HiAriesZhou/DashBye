@@ -22,6 +22,7 @@ export type FirefoxDesired = {
 
 export type FirefoxRemote = {
   slug: string;
+  defaultLocale: string;
   currentVersion: string | null;
   summary: string | null;
   description: string | null;
@@ -39,6 +40,7 @@ export type FirefoxPlan = {
   mode: 'validate' | 'listing';
   addonHash: string;
   slug: string;
+  locale: string;
   artifactSha256: string;
   releaseHash: string;
   remoteHash: string;
@@ -49,8 +51,8 @@ export type FirefoxPlan = {
 };
 
 export function firefoxApprovalHash(plan: Omit<FirefoxPlan, 'approvalHash'>): string {
-  const { schema, mode, addonHash, slug, artifactSha256, releaseHash, remoteHash, version, differences, blocking } = plan;
-  return objectHash({ schema, mode, addonHash, slug, artifactSha256, releaseHash, remoteHash, version, differences, blocking });
+  const { schema, mode, addonHash, slug, locale, artifactSha256, releaseHash, remoteHash, version, differences, blocking } = plan;
+  return objectHash({ schema, mode, addonHash, slug, locale, artifactSha256, releaseHash, remoteHash, version, differences, blocking });
 }
 
 // Fields the AMO add-on edit API accepts. Support URL and previews stay manual.
@@ -109,6 +111,7 @@ export function createFirefoxPlan(desired: FirefoxDesired, remote: FirefoxRemote
     mode,
     addonHash: sha256(desired.addon),
     slug: remote.slug,
+    locale: remote.defaultLocale,
     artifactSha256: desired.artifactSha256,
     releaseHash: desired.releaseHash,
     remoteHash: objectHash(remote),

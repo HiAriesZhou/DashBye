@@ -164,3 +164,13 @@ test('release notes AMO returns as an HTML list match the Markdown list that was
   const result = await executeSubmission(target, resources, d, await planSubmission(target, resources, d));
   assert.equal(result.result, 'submitted');
 });
+
+test('submission refuses a changed destination locale before validation or creation', async () => {
+  const { target, resources } = await workspace();
+  const { calls, deps: d } = deps();
+  const plan = await planSubmission(target, resources, d);
+  d.reader.getAddon = async () => ({ ...addon(), defaultLocale: 'ja' });
+  await assert.rejects(executeSubmission(target, resources, d, plan), /plan is stale/);
+  assert.ok(!calls.includes('upload'));
+  assert.ok(!calls.some(call => call.startsWith('create')));
+});

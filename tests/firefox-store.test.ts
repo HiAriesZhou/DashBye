@@ -7,7 +7,7 @@ import { strToU8, zipSync } from 'fflate';
 import sharp from 'sharp';
 import YAML from 'yaml';
 import { loadFirefoxRelease } from '../src/stores/firefox/release.js';
-import { applyFirefoxListing, planFirefox, uploadFirefoxForValidation } from '../src/stores/firefox/index.js';
+import { applyFirefoxListing, planFirefox, uploadFirefoxForValidation, verifyFirefox } from '../src/stores/firefox/index.js';
 import type { AmoAddon } from '../src/stores/firefox/amo.js';
 import { sha256 } from '../src/hash.js';
 import { firefoxApprovalHash, type FirefoxPlan } from '../src/stores/firefox/plan.js';
@@ -105,7 +105,7 @@ test('refuses a changed Firefox package immediately before validation upload', a
   const approved = new Uint8Array([1, 2, 3]);
   await writeFile(path, approved);
   const base = {
-    schema: 'dashbye/firefox-plan/v2' as const, mode: 'validate' as const, addonHash: 'a', slug: 'x', artifactSha256: sha256(approved), releaseHash: 'r', remoteHash: 'h',
+    schema: 'dashbye/firefox-plan/v2' as const, mode: 'validate' as const, addonHash: 'a', slug: 'x', locale: 'en-US', artifactSha256: sha256(approved), releaseHash: 'r', remoteHash: 'h',
     version: { local: '1.2.0', remote: null }, differences: [], blocking: [],
   };
   const plan: FirefoxPlan = { ...base, approvalHash: firefoxApprovalHash(base) };
@@ -155,4 +155,52 @@ test('listing sync reports a read-back that still differs', async () => {
   const target = { artifact: join(root, 'dist/x.xpi'), addon: 'x' };
   const plan = await planFirefox(target, join(root, 'store'), reader);
   await assert.rejects(applyFirefoxListing(target, join(root, 'store'), reader, { updateListing: async () => {} }, plan), /AMO listing read-back still differs: summary/);
+});
+
+async function approvedListing() {
+  const root = await fixture({ summary: 'Approved summary', screenshots: [] });
+  let live: AmoAddon = { id: 9, guid: 'x@example.com', slug: 'x', defaultLocale: 'en-US', currentVersion: '1.2.0', summary: 'Old summary', description: 'Shared description', homepageUrl: 'https://example.com', supportUrl: null, supportEmail: null, categories: [], previewUrls: [] };
+  const reader = { getAddon: async () => live, fetchImage: async () => new Uint8Array() };
+  const target = { artifact: join(root, 'dist/x.xpi'), addon: 'x' };
+  const resources = join(root, 'store');
+  const plan = await planFirefox(target, resources, reader);
+  await verifyFirefox(target, resources, reader, plan);
+  return { root, target, resources, plan, reader, getLive: () => live, setLive: (addon: AmoAddon) => { live = addon; } };
+}
+
+test('listing execution rejects local content changed after approval without a write', async () => {
+  const run = await approvedListing();
+  await writeFile(join(run.resources, 'release.yml'), YAML.stringify({ schema: 'dashbye/release/v1', stores: { firefox: { summary: 'Unapproved summary', screenshots: [] } } }));
+  let wrote = false;
+  await assert.rejects(applyFirefoxListing(run.target, run.resources, run.reader, { updateListing: async () => { wrote = true; } }, run.plan), /plan is stale/);
+  assert.equal(wrote, false);
+});
+
+test('listing execution rejects remote version or locale drift before a write', async () => {
+  for (const patch of [{ currentVersion: '2.0.0' }, { defaultLocale: 'ja' }]) {
+    const run = await approvedListing();
+    run.setLive({ ...run.getLive(), ...patch });
+    let wrote = false;
+    await assert.rejects(applyFirefoxListing(run.target, run.resources, run.reader, { updateListing: async () => { wrote = true; } }, run.plan), /plan is stale/);
+    assert.equal(wrote, false);
+  }
+});
+
+test('read-back compares the sent snapshot even if local resources change during the write', async () => {
+  const run = await approvedListing();
+  const writes: unknown[] = [];
+  const writer = { updateListing: async (_id: string, _locale: string, listing: Record<string, unknown>) => {
+    writes.push(listing);
+    // A concurrent local edit must not become the read-back's desired state.
+    await writeFile(join(run.resources, 'release.yml'), YAML.stringify({ schema: 'dashbye/release/v1', stores: { firefox: { summary: 'Other summary', screenshots: [] } } }));
+    run.setLive({ ...run.getLive(), summary: 'Other summary' });
+  } };
+  await assert.rejects(applyFirefoxListing(run.target, run.resources, run.reader, writer, run.plan), /read-back still differs: summary/);
+  assert.deepEqual(writes, [{ summary: 'Approved summary' }]);
+});
+
+test('changing AMO default locale invalidates an otherwise identical approval', async () => {
+  const run = await approvedListing();
+  run.setLive({ ...run.getLive(), defaultLocale: 'ja' });
+  await assert.rejects(verifyFirefox(run.target, run.resources, run.reader, run.plan), /plan is stale/);
 });

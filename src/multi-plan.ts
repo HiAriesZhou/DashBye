@@ -41,6 +41,7 @@ function validChrome(value: unknown): value is ReconciliationPlan {
 function validFirefox(value: unknown): value is FirefoxPlan {
   return record(value) && value.schema === 'dashbye/firefox-plan/v2' && (value.mode === 'validate' || value.mode === 'listing')
     && ['addonHash', 'slug', 'artifactSha256', 'releaseHash', 'remoteHash', 'approvalHash'].every(key => typeof value[key] === 'string')
+    && typeof value.locale === 'string' && value.locale.trim().length > 0
     && record(value.version) && typeof value.version.local === 'string' && (value.version.remote === null || typeof value.version.remote === 'string')
     && Array.isArray(value.differences) && value.differences.every(difference => record(difference)
       && typeof difference.field === 'string' && ['update', 'remove', 'replace'].includes(String(difference.action))
@@ -123,7 +124,7 @@ const fieldLines = (differences: FirefoxPlan['differences']) => differences.map(
   `  ${difference.field}${difference.before !== undefined ? ` (${difference.before} → ${difference.after})` : ''}`);
 
 function formatFirefox(plan: FirefoxPlan): string {
-  const lines = [`Package ${plan.version.local} (AMO: ${plan.version.remote ?? 'no version yet'})`];
+  const lines = [`Package ${plan.version.local} (AMO: ${plan.version.remote ?? 'no version yet'})`, `Locale: ${plan.locale}`];
   if (!plan.differences.length) lines.push('Listing matches AMO.');
   else if (plan.mode === 'validate') lines.push(`Listing changes wait until AMO approves ${plan.version.local}:`, ...fieldLines(plan.differences));
   else {

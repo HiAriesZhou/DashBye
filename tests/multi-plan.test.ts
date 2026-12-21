@@ -20,7 +20,7 @@ function edge(): EdgePlan {
 
 function firefox(differences: FirefoxPlan['differences'] = [], blocking: string[] = [], mode: FirefoxPlan['mode'] = 'validate'): FirefoxPlan {
   const base = {
-    schema: 'dashbye/firefox-plan/v2' as const, mode, addonHash: 'a', slug: 'x', artifactSha256: 'b', releaseHash: 'c', remoteHash: 'd',
+    schema: 'dashbye/firefox-plan/v2' as const, mode, addonHash: 'a', slug: 'x', locale: 'en-US', artifactSha256: 'b', releaseHash: 'c', remoteHash: 'd',
     version: { local: '1.2.0', remote: '1.1.0' }, differences, blocking,
   };
   return { ...base, approvalHash: firefoxApprovalHash(base) };
@@ -39,6 +39,12 @@ test('rejects plans from older DashBye versions', () => {
   assert.throws(() => parsePlanFile({ schema: 'dashbye/plan/v3' }), /invalid plan/);
   const plan = combinePlans({ chrome: chrome('1') }, []);
   assert.deepEqual(parsePlanFile(JSON.parse(JSON.stringify(plan))), plan);
+});
+
+test('rejects Firefox plans without a bound locale', () => {
+  const plan = JSON.parse(JSON.stringify(combinePlans({ firefox: firefox() }, [])));
+  delete plan.stores.firefox.locale;
+  assert.throws(() => parsePlanFile(plan), /invalid plan file/);
 });
 
 test('rejects changed Chrome operations with the stored hashes intact', () => {

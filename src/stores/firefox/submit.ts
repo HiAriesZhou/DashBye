@@ -11,13 +11,14 @@ import { amoText } from './plan.js';
 import { loadFirefoxRelease, readText } from './release.js';
 
 // AMO has no draft: creating a listed version submits it for review. `dashbye submit`
-// is the one command that does this, and only for an approved plan bound to the
+// and the separately approved release path do this only for a plan bound to the
 // exact package, source archive, notes, and AMO state.
 
 export type FirefoxSubmitPlan = {
   schema: 'dashbye/firefox-submit/v1';
   addonHash: string;
   slug: string;
+  locale: string;
   version: { local: string; remote: string | null };
   artifactSha256: string;
   sourceSha256: string | null;
@@ -64,6 +65,7 @@ async function gather(target: FirefoxTarget, resources: string, deps: SubmitDeps
     schema: 'dashbye/firefox-submit/v1' as const,
     addonHash: sha256(target.addon),
     slug: addon.slug,
+    locale: addon.defaultLocale,
     version: { local: version, remote: addon.currentVersion },
     artifactSha256: sha256(packageBytes),
     sourceSha256: source ? sha256(source.bytes) : null,
@@ -116,6 +118,7 @@ export function formatSubmitPlan(plan: FirefoxSubmitPlan): string {
   const lines = [
     `Submit Firefox ${plan.version.local} to AMO for review (current: ${plan.version.remote ?? 'no version yet'})`,
     `  ${sent}`,
+    `  Locale: ${plan.locale}`,
     ...(plan.sourceSha256 ? [] : ['  No source archive is configured (targets.firefox.source); AMO asks for one when the code is built or minified.']),
     '  AMO has no draft: once created, the version is in the review queue.',
     ...plan.blocking.map(reason => `  Blocked: ${reason}`),
