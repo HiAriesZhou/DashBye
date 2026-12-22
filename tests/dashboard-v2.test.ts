@@ -40,7 +40,7 @@ test('prefers the configured Dashboard language label with a legacy English fall
   assert.deepEqual(languageOptionCandidates('Chinese (China) – zh-CN'), ['Chinese (China) – zh-CN']);
 });
 
-test('finds the remote-code card even when a justification mentions remote code', async (t) => {
+test('finds the remote-code card, tolerates its absence, and reads current comboboxes in a real page', async (t) => {
   const { chromium } = await import('playwright-core');
   const { remoteCodeSection } = await import('../src/dashboard-v2.js');
   let browser;
@@ -60,8 +60,25 @@ test('finds the remote-code card even when a justification mentions remote code'
         Yes, I am using Remote code <input type="radio" name="remote">
         Justification <textarea></textarea></div>`);
     const remote = await remoteCodeSection(page);
+    assert.ok(remote);
     assert.equal(await remote.locator('input[type="radio"]').count(), 2);
     assert.equal(await remote.locator('textarea').inputValue(), '');
+
+    // The Dashboard omits the card for some items; a justification mentioning
+    // remote code must not stand in for it.
+    await page.setContent(`
+      <div class="TVM7Wc">scripting justification
+        <textarea>It does not download or execute remote code.</textarea></div>`);
+    assert.equal(await remoteCodeSection(page), null);
+
+    // Current Dashboard comboboxes, read in a real page: an aria-labelled input
+    // and a Material select that repeats its floating label.
+    const { readSelectedCombo } = await import('../src/dashboard-dom.js');
+    await page.setContent(`
+      <input role="combobox" aria-label="Official URL" value="https://example.com/">
+      <div role="combobox"><span>Category</span><span>Category</span><span>Category</span><span>Tools</span></div>`);
+    assert.equal(await page.evaluate(readSelectedCombo, 'Official URL'), 'https://example.com/');
+    assert.equal(await page.evaluate(readSelectedCombo, 'Category'), 'Tools');
   } finally {
     await browser.close();
   }

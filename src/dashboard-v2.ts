@@ -1,3 +1,4 @@
+import { clickCombo, readSelectedCombo } from './dashboard-dom.js';
 import { readOriginalImage } from './dashboard-image.js';
 import { prepareApprovedUploads, type ApprovedUploads } from './approved-uploads.js';
 import { sha256 } from './hash.js';
@@ -244,25 +245,24 @@ async function section(page: Page, text: string): Promise<Locator> {
 // "Remote code" also appears in permission justifications (for example "does not
 // execute remote code"), and hasText is a case-insensitive substring match. Only the
 // remote-code card contains the yes/no radios, so require them to disambiguate.
-export async function remoteCodeSection(page: Page): Promise<Locator> {
+// The Dashboard omits the card for some items (seen 2026-12-22); null means absent.
+export async function remoteCodeSection(page: Page): Promise<Locator | null> {
   const candidates = page
     .locator(sectionSelector)
     .filter({ hasText: 'Remote code', visible: true })
     .filter({ has: page.locator('input[type="radio"]') });
-  if (await candidates.count() !== 1) throw new Error('Dashboard section not found: Remote code');
-  return candidates.first();
+  const count = await candidates.count();
+  if (count > 1) throw new Error('Dashboard section is ambiguous: Remote code');
+  return count === 1 ? candidates.first() : null;
 }
 
 async function selectedCombo(page: Page, prefix: string): Promise<string> {
-  const combo = page.getByRole('combobox').filter({ hasText: prefix, visible: true }).first();
-  const content = (await combo.innerText()).replace(/\s+/g, ' ').trim();
-  return content.startsWith(prefix) ? content.slice(prefix.length).trim() : content;
+  return page.evaluate(readSelectedCombo, prefix);
 }
 
 async function selectCombo(page: Page, prefix: string, value: string): Promise<void> {
-  const combo = page.getByRole('combobox').filter({ hasText: prefix, visible: true }).first();
   if ((await selectedCombo(page, prefix)) === value) return;
-  await combo.evaluate(element => (element as HTMLElement).click());
+  await page.evaluate(clickCombo, prefix);
   const option = page.getByRole('option', { name: value, exact: true }).filter({ visible: true });
   if (await option.count() !== 1) throw new Error(`${prefix} option not found: ${value}`);
   await option.evaluate(element => (element as HTMLElement).click());
@@ -381,9 +381,9 @@ async function readPrivacy(page: Page, itemId: string): Promise<DashboardState['
     ? sha256(await hostSection.locator('textarea').first().inputValue())
     : null;
   const remote = await remoteCodeSection(page);
-  const radios = remote.locator('input[type="radio"]');
-  const remoteUses = await radios.nth(1).isChecked();
-  const remoteJustification = await remote.locator('textarea').inputValue();
+  const remoteUses = remote ? await remote.locator('input[type="radio"]').nth(1).isChecked() : false;
+  const remoteTextarea = remote?.locator('textarea');
+  const remoteJustification = remoteTextarea && await remoteTextarea.count() ? await remoteTextarea.first().inputValue() : '';
   const collectedData: string[] = [];
   for (const [key, label] of Object.entries(dataLabels)) {
     if (await page.getByRole('checkbox', { name: label, exact: true }).isChecked()) collectedData.push(key);
@@ -582,6 +582,7 @@ async function applyPrivacy(page: Page, itemId: string, desired: DesiredState, p
   }
   if (has('remoteCode')) {
     const remote = await remoteCodeSection(page);
+    if (!remote) throw new Error('Dashboard has no Remote code card for this item; set privacy.remoteCode.uses to false with no justification');
     await remote.locator('input[type="radio"]').nth(values.remoteCode.uses ? 1 : 0).setChecked(true);
     await remote.locator('textarea').fill(values.remoteCode.justification ?? '');
   }
