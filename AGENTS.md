@@ -31,7 +31,8 @@ DashBye is a local-first CLI for approved browser-extension store updates. See
   again at execution and send the checked snapshot. Asset deletion/replacement and
   privacy writes need explicit approval. Never invent data-use certifications.
 - Accept CDP endpoints only on loopback and require an exact item ID and language.
-  Use a dedicated visible Chrome profile and preserve user editor tabs.
+  Use a dedicated visible Chrome profile or a dedicated ego profile and task space,
+  and preserve user editor tabs.
 - Never log account names, publisher IDs, cookies, tokens, field contents, or full
   authenticated URLs. Real profiles, packages, screenshots, HAR files, reports and
   traces stay outside repositories. Tests and examples use fictional IDs and
