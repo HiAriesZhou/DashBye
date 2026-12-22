@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { browserMode, egoConfig, egoSpaceName } from '../src/browser.js';
 import { LoginRequiredError } from '../src/dashboard-v2.js';
-import { EGO_RESULT_MARKER, egoDoctor, egoOpenForLogin, parseEgoOutput, resolveEgoProfile, sanitizeEgoError } from '../src/ego.js';
+import { EGO_PROFILE_HELPER, EGO_RESULT_MARKER, egoDoctor, egoOpenForLogin, parseEgoOutput, resolveEgoProfile, sanitizeEgoError } from '../src/ego.js';
 import { buildEgoReadScript, EgoLoginRequiredError, finalizeEgoDashboardState } from '../src/ego-dashboard.js';
 import { readRemoteCode, readSelectedCombo } from '../src/dashboard-dom.js';
 import { runInNewContext } from 'node:vm';
@@ -263,5 +263,46 @@ test('buildEgoReadScript includes exact target parameters and finishes its task 
   });
   assert.match(script, new RegExp(itemId));
   assert.match(script, /task\.finish\(\{ keep: \[\] \}\)/);
-  assert.match(script, /takeOverTaskSpace/);
+  assert.match(script, /enterDedicatedSpace\(existing, input\.spaceName, profile\.id\)/);
+});
+
+// ego lite 2.3.1's listTaskSpaces() has no state field; ownership alone says who
+// holds the space. A space handed off by doctor --login is 'agentDelegatedToUser'.
+test('the inline ego helper enters the dedicated space according to its ownership', async () => {
+  const calls: string[] = [];
+  const api = {
+    createTaskSpace: async (name: string, options: { profileId: string }) => { calls.push(`create:${name}:${options.profileId}`); return 'task'; },
+    useTaskSpace: async (id: number) => { calls.push(`use:${id}`); return 'task'; },
+    takeOverTaskSpace: async (id: number) => { calls.push(`takeOver:${id}`); return 'task'; },
+    claimTaskSpace: async (id: number) => { calls.push(`claim:${id}`); return 'task'; },
+  };
+  const enter = runInNewContext(`${EGO_PROFILE_HELPER}; enterDedicatedSpace`, { ...api, URL });
+  const results = [
+    await enter(null, 'dashbye-aaaaaaaa', 'Profile 2'),
+    await enter({ id: 1, ownership: 'agent' }, 'dashbye-aaaaaaaa', 'Profile 2'),
+    await enter({ id: 2, ownership: 'agentDelegatedToUser' }, 'dashbye-aaaaaaaa', 'Profile 2'),
+    await enter({ id: 3, ownership: 'user' }, 'dashbye-aaaaaaaa', 'Profile 2'),
+  ];
+  assert.deepEqual(calls, ['create:dashbye-aaaaaaaa:Profile 2', 'use:1', 'takeOver:2', 'claim:3']);
+  assert.deepEqual(results.map(result => result.created), [true, false, false, false]);
+});
+
+test('egoDoctor reports a handed-off space as waiting for sign-in without entering it', async () => {
+  const doctorScript = await new Promise<string>(resolve => {
+    void egoDoctor({ itemId, config: { bin: 'ego-browser' }, runner: async script => { resolve(script); return { connected: true }; } });
+  });
+  const calls: string[] = [];
+  const run = (space: { id: number; name: string; ownership: string }) => runInNewContext(`(async () => { ${doctorScript} })()`, {
+    URL,
+    profiles: async () => [{ id: 'Profile 2', name: 'Personal', isDefault: true }],
+    listTaskSpaces: async () => [space],
+    useTaskSpace: async (id: number) => { calls.push(`use:${id}`); return { tabs: async () => [] }; },
+    takeOverTaskSpace: async (id: number) => { calls.push(`takeOver:${id}`); },
+    claimTaskSpace: async (id: number) => { calls.push(`claim:${id}`); },
+  });
+  const delegated = await run({ id: 7, name: 'dashbye-aaaaaaaa', ownership: 'agentDelegatedToUser' });
+  assert.equal(delegated.userControl, true);
+  const held = await run({ id: 8, name: 'dashbye-aaaaaaaa', ownership: 'user' });
+  assert.equal(held.userControl, undefined);
+  assert.deepEqual(calls, []);
 });

@@ -14,7 +14,6 @@ export type EgoTaskSpaceSummary = {
   id: number;
   name?: string;
   ownership?: string;
-  state?: string;
   profileId?: string;
   profileName?: string;
   createdBy?: string;
@@ -141,9 +140,29 @@ export async function runEgoScript(script: string, options: EgoRunnerOptions = {
   });
 }
 
+// How to enter DashBye's own task space, from listTaskSpaces() ownership (ego lite
+// 2.3.1 reports no separate state field): 'agent' is still ours, 'agentDelegatedToUser'
+// was handed to the person (doctor --login) and must be taken back, and 'user' means
+// a finished space that kept the person's pages, which ego resumes by claiming.
+export type EgoSpaceEntry = 'create' | 'use' | 'takeOver' | 'claim';
+export function egoSpaceEntry(space: { ownership?: string | undefined } | null): EgoSpaceEntry {
+  if (!space) return 'create';
+  if (space.ownership === 'agentDelegatedToUser') return 'takeOver';
+  if (space.ownership === 'user') return 'claim';
+  return 'use';
+}
+
 // Inline helper shared by ego scripts to resolve profiles and locate DashBye's
 // dedicated task space without ever claiming or closing unrelated user spaces.
 export const EGO_PROFILE_HELPER = `
+const egoSpaceEntry = ${egoSpaceEntry.toString()};
+async function enterDedicatedSpace(existing, spaceName, profileId) {
+  const entry = egoSpaceEntry(existing);
+  if (entry === 'create') return { task: await createTaskSpace(spaceName, { profileId }), created: true };
+  if (entry === 'takeOver') return { task: await takeOverTaskSpace(existing.id), created: false };
+  if (entry === 'claim') return { task: await claimTaskSpace(existing.id), created: false };
+  return { task: await useTaskSpace(existing.id), created: false };
+}
 function resolveProfile(list, requested) {
   if (!Array.isArray(list) || !list.length) throw new Error('ego-browser has no available profiles');
   const query = typeof requested === 'string' ? requested.trim() : '';
@@ -199,8 +218,13 @@ const space = findDedicatedSpace(spaces, input.spaceName, profile.id);
 if (!space) {
   return { connected: true, matchingEditTabs: 0, dashboardTabs: 0, browser: 'ego', profileId: profile.id, spaceName: input.spaceName };
 }
-if (space.ownership === 'user' || space.state === 'user_control') {
+const entry = egoSpaceEntry(space);
+if (entry === 'takeOver') {
   return { connected: true, matchingEditTabs: 0, dashboardTabs: 0, browser: 'ego', profileId: profile.id, spaceName: input.spaceName, userControl: true };
+}
+// doctor only looks: it never claims a space the person holds.
+if (entry !== 'use') {
+  return { connected: true, matchingEditTabs: 0, dashboardTabs: 0, browser: 'ego', profileId: profile.id, spaceName: input.spaceName };
 }
 let task;
 try {
@@ -254,21 +278,10 @@ const profs = await profiles();
 const profile = resolveProfile(profs, input.requestedProfile);
 const spaces = await listTaskSpaces();
 const existing = findDedicatedSpace(spaces, input.spaceName, profile.id);
-if (existing && (existing.ownership === 'user' || existing.state === 'user_control')) {
+if (egoSpaceEntry(existing) === 'takeOver') {
   return { spaceName: input.spaceName, profileId: profile.id, created: false, handedOff: false };
 }
-let task;
-let created = false;
-if (existing) {
-  try {
-    task = await useTaskSpace(existing.id);
-  } catch {
-    task = await claimTaskSpace(existing.id);
-  }
-} else {
-  task = await createTaskSpace(input.spaceName, { profileId: profile.id });
-  created = true;
-}
+const { task, created } = await enterDedicatedSpace(existing, input.spaceName, profile.id);
 const tabs = await task.tabs();
 const agentTab = tabs.find(t => t.openedBy !== 'unknown') || null;
 const page = agentTab ? agentTab.page : await task.newPage();
