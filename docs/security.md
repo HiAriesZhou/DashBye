@@ -49,6 +49,12 @@ directory, never the daily profile; `--no-launch` disables this. Within that ses
 it may open the Dashboard and navigate to the configured item. Sign-in is always
 manual: in a terminal DashBye waits for it, otherwise it stops.
 
+With `DASHBYE_BROWSER=ego`, DashBye reads the Dashboard through the local
+`ego-browser` command in a task space of its own, in the ego profile named by
+`DASHBYE_EGO_PROFILE` (ego's default profile otherwise). `doctor --login` hands that
+space to the person for sign-in; DashBye does not sign in, wait in the space, or
+read profile data. This mode only reads; Chrome draft writes are refused.
+
 ## Agent initialization
 
 `init --agent --json` is discovery-only. It returns the next missing input or a
