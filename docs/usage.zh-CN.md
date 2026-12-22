@@ -176,7 +176,7 @@ DASHBYE_BROWSER=ego dashbye doctor --login   # 打开 DashBye 的任务空间并
 DASHBYE_BROWSER=ego dashbye plan --remote    # 读取草稿并输出计划
 ```
 
-这个模式目前只读：`doctor`、`doctor --login` 和 `plan` 可用；`sync-draft` 和 `release` 会在写入 Chrome 草稿之前停下并说明原因。Firefox 和 Edge 走官方 API，不受影响。
+这个模式目前只读：`doctor`、`doctor --login` 和 `plan` 可用；`sync-draft` 和 `release` 会在写入 Chrome 草稿之前停下并说明原因。要写入 Chrome 草稿，去掉 `DASHBYE_BROWSER` 再运行；只更新 Firefox 或 Edge 时，用 `--store` 排除 `chrome`。
 
 - `doctor --login` 在选定的 ego Profile 里打开任务空间，并把控制权交给你。Google 登录由你自己完成，DashBye 不会等待，也不会代为登录。`plan` 遇到登录页时会停下，提示你运行 `doctor --login`。
 - 读取成功后，DashBye 会结束自己的任务空间；读取失败时保留页面，方便查看停在哪一步。

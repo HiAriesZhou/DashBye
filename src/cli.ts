@@ -106,7 +106,7 @@ const NO_WINDOW: DoctorBrowser = { connected: false, matchingEditTabs: 0, dashbo
 
 function assertChromeWriteSupported(): void {
   if (browserMode() === 'ego') {
-    throw new Error('DASHBYE_BROWSER=ego currently supports read-only commands (doctor, plan); draft writes are not enabled yet');
+    throw new Error('DASHBYE_BROWSER=ego is read-only (doctor, plan): unset it to write the Chrome draft with the dedicated Chrome, or pass --store without chrome');
   }
 }
 
