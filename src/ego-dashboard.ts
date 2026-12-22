@@ -77,6 +77,48 @@ export async function finalizeEgoDashboardState(itemId: string, raw: RawEgoDashb
   };
 }
 
+export function readSelectedCombo(prefix: string): string {
+  const normalize = (value: string) => value.replace(/\s+/g, ' ').trim();
+  const combos = Array.from(document.querySelectorAll<HTMLElement>('[role="combobox"]')).filter(element => {
+    const { width, height } = element.getBoundingClientRect();
+    return width > 0 && height > 0 && getComputedStyle(element).visibility === 'visible';
+  });
+  const combo = combos.find(element => normalize(element.getAttribute('aria-label') ?? '') === prefix)
+    ?? combos.find(element => normalize(element.innerText).includes(prefix));
+  if (!combo) throw new Error(`Dashboard combobox not found: ${prefix}`);
+  if (combo.tagName === 'INPUT') return normalize((combo as HTMLInputElement).value);
+  let text = normalize(combo.innerText);
+  while (text.startsWith(prefix)) {
+    const rest = text.slice(prefix.length).trim();
+    if (!rest) break;
+    text = rest;
+  }
+  return text;
+}
+
+export function readOfficialUrl(): string {
+  return readSelectedCombo('Official URL');
+}
+
+export function readRemoteCode(cards: Array<{
+  innerText?: string;
+  querySelector: (selector: string) => unknown;
+  querySelectorAll: (selector: string) => ArrayLike<{ checked?: boolean }>;
+}>): { remoteUses: boolean; remoteJustification: string } {
+  const remoteCards = cards.filter(el =>
+    (el.innerText || '').toLowerCase().includes('remote code')
+    && Boolean(el.querySelector('input[type="radio"]')),
+  );
+  if (remoteCards.length > 1) throw new Error('Dashboard section not found: Remote code');
+  const remoteCard = remoteCards[0];
+  if (!remoteCard) return { remoteUses: false, remoteJustification: '' };
+  const radios = remoteCard.querySelectorAll('input[type="radio"]');
+  const remoteUses = Boolean(radios[1] && radios[1].checked);
+  const textarea = remoteCard.querySelector('textarea') as { value?: string } | null;
+  const remoteJustification = textarea ? (textarea.value || '') : '';
+  return { remoteUses, remoteJustification };
+}
+
 export function buildEgoReadScript(params: {
   itemId: string;
   language: string;
@@ -267,8 +309,7 @@ const langSwitched = await page.evaluate(async ({ candidates }) => {
   const norm = s => String(s || '').replace(/\\s+/g, ' ').trim();
   const combo = Array.from(document.querySelectorAll('[role="combobox"]')).find(el => visible(el) && norm(el.innerText).includes('Language'));
   if (!combo) throw new Error('Language selector not found');
-  const currentText = norm(combo.innerText);
-  const current = currentText.startsWith('Language') ? currentText.slice('Language'.length).trim() : currentText;
+  const current = (${readSelectedCombo.toString()})('Language');
   if (candidates.includes(current)) return true;
   combo.click();
   for (let i = 0; i < 20; i += 1) {
@@ -298,12 +339,7 @@ const listingRaw = await page.evaluate(async ({ sel }) => {
     return match;
   };
   const hasExactText = text => Array.from(document.querySelectorAll('*')).some(el => visible(el) && el.children.length === 0 && (el.textContent || '').trim() === text);
-  const selectedCombo = prefix => {
-    const combo = Array.from(document.querySelectorAll('[role="combobox"]')).find(el => visible(el) && norm(el.innerText).includes(prefix));
-    if (!combo) throw new Error('Dashboard combobox not found: ' + prefix);
-    const content = norm(combo.innerText);
-    return content.startsWith(prefix) ? content.slice(prefix.length).trim() : content;
-  };
+  const selectedCombo = ${readSelectedCombo.toString()};
   const originalSource = src => {
     try {
       const url = new URL(src);
@@ -407,12 +443,7 @@ const privacyRaw = await page.evaluate(({ sel, dataLabels, certificationLabels }
   const hostCard = cards.find(el => (el.innerText || '').toLowerCase().includes('host permission justification'));
   const hostJustification = hostCard && hostCard.querySelector('textarea') ? (hostCard.querySelector('textarea').value || '') : null;
 
-  const remoteCards = cards.filter(el => (el.innerText || '').toLowerCase().includes('remote code') && el.querySelector('input[type="radio"]'));
-  if (remoteCards.length !== 1) throw new Error('Dashboard section not found: Remote code');
-  const remoteCard = remoteCards[0];
-  const radios = remoteCard.querySelectorAll('input[type="radio"]');
-  const remoteUses = Boolean(radios[1] && radios[1].checked);
-  const remoteJustification = remoteCard.querySelector('textarea') ? (remoteCard.querySelector('textarea').value || '') : '';
+  const { remoteUses, remoteJustification } = (${readRemoteCode.toString()})(cards);
 
   const checkboxName = el => {
     const aria = el.getAttribute('aria-label');

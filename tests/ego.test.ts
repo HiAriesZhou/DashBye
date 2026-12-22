@@ -4,10 +4,85 @@ import sharp from 'sharp';
 import { browserMode, egoConfig, egoSpaceName } from '../src/browser.js';
 import { LoginRequiredError } from '../src/dashboard-v2.js';
 import { EGO_RESULT_MARKER, egoDoctor, egoOpenForLogin, parseEgoOutput, resolveEgoProfile, sanitizeEgoError } from '../src/ego.js';
-import { buildEgoReadScript, EgoLoginRequiredError, finalizeEgoDashboardState } from '../src/ego-dashboard.js';
+import { buildEgoReadScript, EgoLoginRequiredError, finalizeEgoDashboardState, readOfficialUrl, readRemoteCode, readSelectedCombo } from '../src/ego-dashboard.js';
+import { runInNewContext } from 'node:vm';
 import { detailHash, visualHash } from '../src/image-fingerprint.js';
 
 const itemId = 'a'.repeat(32);
+
+test('reads the current Official URL value from an accessible-name-only input', () => {
+  const combo = {
+    tagName: 'INPUT',
+    innerText: '',
+    value: ' https://example.com/verified ',
+    getAttribute: (name: string) => name === 'aria-label' ? 'Official URL' : null,
+    getBoundingClientRect: () => ({ width: 100, height: 20 }),
+  };
+  const read = () => runInNewContext(`(${readSelectedCombo.toString()})('Official URL')`, {
+    document: { querySelectorAll: () => [combo] },
+    getComputedStyle: () => ({ visibility: 'visible' }),
+  });
+  assert.equal(read(), 'https://example.com/verified');
+  combo.value = 'None';
+  assert.equal(read(), 'None');
+  assert.equal(typeof readOfficialUrl, 'function');
+});
+
+test('strips repeated Material label prefixes when reading a combobox value', () => {
+  const combo = {
+    tagName: 'DIV',
+    innerText: 'Category\nCategory\nCategory\nTools',
+    getAttribute: () => null,
+    getBoundingClientRect: () => ({ width: 200, height: 40 }),
+  };
+  const value = runInNewContext(`(${readSelectedCombo.toString()})('Category')`, {
+    document: { querySelectorAll: () => [combo] },
+    getComputedStyle: () => ({ visibility: 'visible' }),
+  });
+  assert.equal(value, 'Tools');
+});
+
+test('reads Remote code when present, defaults to unused when omitted, and rejects ambiguous cards', () => {
+  const makeCard = (innerText: string, options: { radios?: Array<{ checked: boolean }>; textareaValue?: string } = {}) => ({
+    innerText,
+    querySelector: (selector: string) => {
+      if (selector === 'input[type="radio"]') return options.radios?.[0] ?? null;
+      if (selector === 'textarea') return options.textareaValue !== undefined ? { value: options.textareaValue } : null;
+      return null;
+    },
+    querySelectorAll: (selector: string) => (selector === 'input[type="radio"]' ? (options.radios ?? []) : []),
+  });
+  const evalRemote = (cards: unknown[]) => ({ ...runInNewContext(`(${readRemoteCode.toString()})(cards)`, { cards }) });
+
+  // Omitted Remote code card (e.g. MV3 Privacy page), even if a permission justification mentions remote code
+  assert.deepEqual(
+    evalRemote([
+      makeCard('Single purpose description', { textareaValue: 'Bookmark sync' }),
+      makeCard('scripting justification\nDoes not execute remote code.', { textareaValue: 'Does not execute remote code.' }),
+    ]),
+    { remoteUses: false, remoteJustification: '' },
+  );
+
+  // Present Remote code card with "Yes" selected and justification
+  assert.deepEqual(
+    evalRemote([
+      makeCard('Remote code\nNo\nYes', {
+        radios: [{ checked: false }, { checked: true }],
+        textareaValue: 'Loads verified parser',
+      }),
+    ]),
+    { remoteUses: true, remoteJustification: 'Loads verified parser' },
+  );
+
+  // Ambiguous duplicate Remote code cards still fail closed
+  assert.throws(
+    () => evalRemote([
+      makeCard('Remote code', { radios: [{ checked: true }, { checked: false }] }),
+      makeCard('Remote code', { radios: [{ checked: true }, { checked: false }] }),
+    ]),
+    /Dashboard section not found: Remote code/,
+  );
+});
 
 async function pngBase64(width: number, height: number, color: { r: number; g: number; b: number }): Promise<{ buffer: Buffer; base64: string }> {
   const buffer = await sharp({
