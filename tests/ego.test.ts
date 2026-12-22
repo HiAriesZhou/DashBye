@@ -4,7 +4,8 @@ import sharp from 'sharp';
 import { browserMode, egoConfig, egoSpaceName } from '../src/browser.js';
 import { LoginRequiredError } from '../src/dashboard-v2.js';
 import { EGO_RESULT_MARKER, egoDoctor, egoOpenForLogin, parseEgoOutput, resolveEgoProfile, sanitizeEgoError } from '../src/ego.js';
-import { buildEgoReadScript, EgoLoginRequiredError, finalizeEgoDashboardState, readOfficialUrl, readRemoteCode, readSelectedCombo } from '../src/ego-dashboard.js';
+import { buildEgoReadScript, EgoLoginRequiredError, finalizeEgoDashboardState } from '../src/ego-dashboard.js';
+import { readRemoteCode, readSelectedCombo } from '../src/dashboard-dom.js';
 import { runInNewContext } from 'node:vm';
 import { detailHash, visualHash } from '../src/image-fingerprint.js';
 
@@ -25,7 +26,6 @@ test('reads the current Official URL value from an accessible-name-only input', 
   assert.equal(read(), 'https://example.com/verified');
   combo.value = 'None';
   assert.equal(read(), 'None');
-  assert.equal(typeof readOfficialUrl, 'function');
 });
 
 test('strips repeated Material label prefixes when reading a combobox value', () => {
@@ -80,7 +80,7 @@ test('reads Remote code when present, defaults to unused when omitted, and rejec
       makeCard('Remote code', { radios: [{ checked: true }, { checked: false }] }),
       makeCard('Remote code', { radios: [{ checked: true }, { checked: false }] }),
     ]),
-    /Dashboard section not found: Remote code/,
+    /Dashboard section is ambiguous: Remote code/,
   );
 });
 
