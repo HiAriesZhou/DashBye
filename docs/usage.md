@@ -189,7 +189,8 @@ DASHBYE_BROWSER=ego dashbye plan --remote    # read the draft and print the plan
 
 This mode is read-only for now. `doctor`, `doctor --login`, and `plan` work;
 `sync-draft` and `release` stop before writing the Chrome draft and tell you so.
-Firefox and Edge use their APIs and are not affected.
+To write the Chrome draft, run them without `DASHBYE_BROWSER`; to update only
+Firefox or Edge in this mode, pass `--store` without `chrome`.
 
 - `doctor --login` opens the task space in the chosen ego profile and hands control
   to you. Sign in to Google there yourself; DashBye does not wait or sign in. When
