@@ -139,16 +139,8 @@ const profs = await profiles();
 const profile = resolveProfile(profs, input.requestedProfile);
 const spaces = await listTaskSpaces();
 const existing = findDedicatedSpace(spaces, input.spaceName, profile.id);
-let task;
-if (existing) {
-  if (existing.ownership === 'user' || existing.state === 'user_control') {
-    task = await takeOverTaskSpace(existing.id);
-  } else {
-    try { task = await useTaskSpace(existing.id); } catch { task = await claimTaskSpace(existing.id); }
-  }
-} else {
-  task = await createTaskSpace(input.spaceName, { profileId: profile.id });
-}
+// Running plan after signing in is the person's signal that the space can come back.
+const { task } = await enterDedicatedSpace(existing, input.spaceName, profile.id);
 
 const tabs = await task.tabs();
 const agentTab = tabs.find(t => t.openedBy !== 'unknown') || null;
