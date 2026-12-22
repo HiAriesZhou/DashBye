@@ -4,8 +4,11 @@ import { basename, join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 import { renderAgentPrompt } from './agent-prompt.js';
 import { assertNoFirefoxPathOverrides, commandHelp, optional, parseCommandLine, type Args } from './args.js';
+import { browserMode, egoConfig } from './browser.js';
 import { chromeStatus, countPageTargets, endpointReachable, ensureChrome, isNoWindowError } from './chrome.js';
 import { applyReconciliationPlan, isDashboardUrl, isExactItemEditUrl, readDashboardState } from './dashboard-v2.js';
+import { egoDoctor, egoOpenForLogin, type EgoDoctorResult } from './ego.js';
+import { readEgoDashboardState } from './ego-dashboard.js';
 import { assertDraftEditable, assertPlanWritable } from './edit-lock.js';
 import { formatDoctor, formatSyncResult, formatValidation } from './format.js';
 import { sha256 } from './hash.js';
@@ -97,11 +100,18 @@ async function validate(args: Args) {
   if (!valid) throw new Error('validation failed');
 }
 
-type DoctorBrowser = { connected: boolean; matchingEditTabs: number; dashboardTabs: number; noWindow?: boolean; error?: string };
+type DoctorBrowser = { connected: boolean; matchingEditTabs: number; dashboardTabs: number; noWindow?: boolean; error?: string } | EgoDoctorResult;
 
 const NO_WINDOW: DoctorBrowser = { connected: false, matchingEditTabs: 0, dashboardTabs: 0, noWindow: true, error: 'running without an open window' };
 
+function assertChromeWriteSupported(): void {
+  if (browserMode() === 'ego') {
+    throw new Error('DASHBYE_BROWSER=ego currently supports read-only commands (doctor, plan); draft writes are not enabled yet');
+  }
+}
+
 async function doctorBrowser(endpoint: string, itemId: string | undefined): Promise<DoctorBrowser> {
+  if (browserMode() === 'ego') return egoDoctor({ itemId, config: egoConfig() });
   if (await chromeStatus(endpoint, { reachable: endpointReachable, pageTargets: countPageTargets }) === 'no-window') return NO_WINDOW;
   try {
     const connection = await chromium.connectOverCDP(endpoint, { timeout: 5_000 });
@@ -134,8 +144,29 @@ async function chromeEndpoint(args: Args): Promise<string> {
   return config ? (await loadProject(config)).endpoint : DEFAULT_ENDPOINT;
 }
 
-// `doctor --login`: open the dedicated Chrome so the person can sign in to the stores.
+async function bestEffortItemId(args: Args): Promise<string | undefined> {
+  const explicit = optional(args, 'item-id');
+  if (explicit) return explicit;
+  const config = optional(args, 'config') ? resolve(optional(args, 'config')!) : await discoverConfig(optional(args, 'project') ?? process.cwd());
+  if (!config) return undefined;
+  try {
+    return (await loadProject(config, { resolveVersions: false })).targets.chrome?.itemId;
+  } catch {
+    return undefined;
+  }
+}
+
+// `doctor --login`: open the dedicated browser so the person can sign in to the stores.
 async function openForLogin(args: Args) {
+  if (browserMode() === 'ego') {
+    const itemId = await bestEffortItemId(args);
+    const { spaceName, profileId, handedOff } = await egoOpenForLogin({ itemId, config: egoConfig() });
+    const state = handedOff
+      ? `Opened ego task space "${spaceName}" (${profileId}) and handed off control`
+      : `Already waiting for sign-in in ego task space "${spaceName}" (${profileId})`;
+    notify(`${state}. Sign in to Chrome Web Store in ego-browser.`);
+    return;
+  }
   const endpoint = await chromeEndpoint(args);
   const { launched, windowOpened } = await ensureChrome(endpoint, { launch: true });
   const state = launched ? 'Opened the dedicated DashBye Chrome' : windowOpened ? 'Opened a Dashboard window in the running DashBye Chrome' : 'Already running: the dedicated DashBye Chrome';
@@ -178,7 +209,9 @@ async function buildPlans(args: Args, configPath: string, setup: ProjectSetup, s
   let remote: Planned['remote'] = null;
   if (stores.includes('chrome')) {
     workspace = await chromeWorkspace(args, configPath);
-    const current = await readDashboardState(await dashboardPage(args, workspace), workspace);
+    const current = browserMode() === 'ego'
+      ? await readEgoDashboardState(workspace, { config: egoConfig() })
+      : await readDashboardState(await dashboardPage(args, workspace), workspace);
     remote = publicDashboardState(current);
     plans.chrome = createReconciliationPlan(workspace, await createDesiredState(workspace), current);
   }
@@ -258,6 +291,7 @@ type ChromeRun = { workspace: LoadedWorkspace; page: Awaited<ReturnType<typeof d
 // Every check that can run without writing happens before the confirmation. The
 // workspace is validated again because a saved plan may predate a newer check.
 async function prepareChrome(args: Args, configPath: string, approved: ReconciliationPlan): Promise<ChromeRun> {
+  assertChromeWriteSupported();
   const workspace = await chromeWorkspace(args, configPath);
   const desired = await createDesiredState(workspace);
   if (approved.itemIdHash !== sha256(workspace.config.target.itemId)
@@ -341,7 +375,10 @@ type Execution = {
 async function executePlan(args: Args, configPath: string, approved: MultiPlan, run: StoreId[], pending: StoreId[],
   approve: (shown: Pick<MultiPlan, 'stores' | 'pending'>, workspace: LoadedWorkspace | null) => Promise<boolean>): Promise<Execution | null> {
   // A plan read while the item was in review is refused before Chrome is opened.
-  if (run.includes('chrome') && approved.stores.chrome) assertPlanWritable(approved.stores.chrome);
+  if (run.includes('chrome') && approved.stores.chrome) {
+    assertChromeWriteSupported();
+    assertPlanWritable(approved.stores.chrome);
+  }
   const setup = await loadProject(configPath);
   const chrome = run.includes('chrome') && approved.stores.chrome ? await prepareChrome(args, configPath, approved.stores.chrome) : null;
   if (chrome) await verifyChrome(chrome);
@@ -402,7 +439,10 @@ async function syncDraft(args: Args) {
   const approved = await loadPlan(args, configPath);
   const { run, pending } = storesToRun(approved, optional(args, 'store'));
   assertNoFirefoxPathOverrides(run, args);
-  if (run.includes('chrome') && approved.stores.chrome) assertPlanWritable(approved.stores.chrome);
+  if (run.includes('chrome') && approved.stores.chrome) {
+    assertChromeWriteSupported();
+    assertPlanWritable(approved.stores.chrome);
+  }
   const mode = run.length ? approvalMode(args, approved) : null;
   const execution = await executePlan(args, configPath, approved, run, pending,
     (shown, workspace) => mode === 'prompt' ? confirm(shown, workspace) : Promise.resolve(true));
