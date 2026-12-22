@@ -175,6 +175,37 @@ open a replacement work tab. While Dashboard sign-in is pending, repeated comman
 do not open additional tabs. DashBye never automates login, reads profile data, or
 exports cookies. Headless Chrome is not supported; use the visible dedicated Chrome.
 
+### ego-browser instead of Chrome (experimental, read-only)
+
+On macOS you can read the Chrome Web Store draft through ego-browser (ego lite)
+instead of the dedicated Chrome. DashBye then works in its own ego task space, so
+the Dashboard does not open over the window you are working in. Set
+`DASHBYE_BROWSER=ego` for the commands that should use it:
+
+```bash
+DASHBYE_BROWSER=ego dashbye doctor --login   # open DashBye's task space and hand it to you
+DASHBYE_BROWSER=ego dashbye plan --remote    # read the draft and print the plan
+```
+
+This mode is read-only for now. `doctor`, `doctor --login`, and `plan` work;
+`sync-draft` and `release` stop before writing the Chrome draft and tell you so.
+Firefox and Edge use their APIs and are not affected.
+
+- `doctor --login` opens the task space in the chosen ego profile and hands control
+  to you. Sign in to Google there yourself; DashBye does not wait or sign in. When
+  `plan` finds the sign-in page, it stops and asks you to run `doctor --login`.
+- After a successful read DashBye finishes its task space. When a read fails, its
+  pages stay open so you can see where it stopped.
+- `doctor` reports `ego: not available` when the `ego-browser` command is missing
+  or ego lite is not running.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DASHBYE_BROWSER` | `chrome` | `ego` reads the Chrome Web Store draft through ego-browser |
+| `DASHBYE_EGO_PROFILE` | ego's default profile | Profile ID or name; use a profile set aside for store work |
+| `DASHBYE_EGO_SPACE` | `dashbye-` and the first 8 characters of the item ID | Task space name |
+| `DASHBYE_EGO_BIN` | `ego-browser` | Path of the `ego-browser` command |
+
 ## Saved files
 
 Plans, the Chrome draft state read by `plan`, and the Chrome profile are kept in the platform's per-user application directory, outside every repository:
@@ -197,7 +228,7 @@ For each release: rebuild the extension, update the resource files, then run `da
 
 ### Working on another screen (optional)
 
-Set `browser.display` to a display name, such as a second monitor or a virtual display created by a tool like [yomado](https://github.com/chekusu/yomado), and DashBye moves only its own Chrome window there (macOS). Part of the name is enough when it matches exactly one display; otherwise the window stays where it is and DashBye says so. DashBye does not require yomado or any other tool.
+To keep the Dashboard off your screen without a second display, read drafts through [ego-browser](#ego-browser-instead-of-chrome-experimental-read-only) instead (read-only for now). Otherwise, set `browser.display` to a display name, such as a second monitor or a virtual display created by a tool like [yomado](https://github.com/chekusu/yomado), and DashBye moves only its own Chrome window there (macOS). Part of the name is enough when it matches exactly one display; otherwise the window stays where it is and DashBye says so. DashBye does not require yomado or any other tool.
 
 If **Save draft** does not report completion, `sync-draft` reads the draft and retries once with only the remaining changes, provided every one of them is in the approved plan; otherwise it stops and asks you to plan again. Regenerate the plan whenever the package, resources, or Dashboard draft changes. Never reuse an old approval hash.
 

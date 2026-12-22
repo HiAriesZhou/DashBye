@@ -167,13 +167,35 @@ Chrome Profile 在 `chrome-profile/` 下；每个项目最近一次的 `plan.jso
 
 **Save draft** 没有返回完成状态时，DashBye 会读回草稿，只重试一次剩余的改动，前提是这些改动全部在已批准的计划内；否则会停下，请你重新生成计划。
 
+### 用 ego-browser 代替 Chrome（实验性，只读）
+
+在 macOS 上，可以改用 ego-browser（ego lite）读取 Chrome Web Store 草稿，不再打开专用 Chrome。DashBye 会在自己的 ego 任务空间（TaskSpace，ego 里存放一组标签页的独立工作区）里操作，Dashboard 不会盖住你正在用的窗口。需要时给命令加上 `DASHBYE_BROWSER=ego`：
+
+```bash
+DASHBYE_BROWSER=ego dashbye doctor --login   # 打开 DashBye 的任务空间并交给你操作
+DASHBYE_BROWSER=ego dashbye plan --remote    # 读取草稿并输出计划
+```
+
+这个模式目前只读：`doctor`、`doctor --login` 和 `plan` 可用；`sync-draft` 和 `release` 会在写入 Chrome 草稿之前停下并说明原因。Firefox 和 Edge 走官方 API，不受影响。
+
+- `doctor --login` 在选定的 ego Profile 里打开任务空间，并把控制权交给你。Google 登录由你自己完成，DashBye 不会等待，也不会代为登录。`plan` 遇到登录页时会停下，提示你运行 `doctor --login`。
+- 读取成功后，DashBye 会结束自己的任务空间；读取失败时保留页面，方便查看停在哪一步。
+- 找不到 `ego-browser` 命令或 ego lite 没有运行时，`doctor` 显示 `ego: not available`。
+
+| 环境变量 | 默认值 | 含义 |
+| --- | --- | --- |
+| `DASHBYE_BROWSER` | `chrome` | 设为 `ego` 时通过 ego-browser 读取 Chrome Web Store 草稿 |
+| `DASHBYE_EGO_PROFILE` | ego 的默认 Profile | Profile ID 或名称；建议用专门处理商店事务的 Profile |
+| `DASHBYE_EGO_SPACE` | `dashbye-` 加条目 ID 前 8 位 | 任务空间名称 |
+| `DASHBYE_EGO_BIN` | `ego-browser` | `ego-browser` 命令的路径 |
+
 ### 代理
 
 有没有代理都能使用。DashBye 连接专用 Chrome 走的是本机回环地址，因此即使设置了 `HTTP_PROXY` / `HTTPS_PROXY` 也始终直连；Chrome 自己按系统代理设置访问商店后台。访问商店 API（AMO、Edge）时：设置了 `HTTPS_PROXY` / `HTTP_PROXY` 就走代理，代理连不上时自动改为直连；没有代理或域名在 `NO_PROXY` 里时直连。写操作（上传包、提交版本、修改商店信息）只有在确定没有发到商店时才会改为直连重发；如果请求已经发出后连接才断开，DashBye 会报告失败，不会重复发送。重试前请先重新运行 `dashbye plan`。仅支持 HTTP(S) 代理，不使用 SOCKS 代理。
 
 ### 在另一块屏幕上运行（可选）
 
-在 `browser.display` 里填写显示器名字（例如第二台显示器，或 [yomado](https://github.com/chekusu/yomado) 这类工具创建的虚拟屏），DashBye 会把它自己的 Chrome 窗口移到那块屏上（仅限 macOS）；其他 Chrome 窗口不受影响。名字可以写一部分，但必须只匹配到一块显示器；找不到时窗口留在原处并给出提示。DashBye 不依赖 yomado 或其他任何工具。构建包、资源或 Dashboard 草稿变化后，要重新生成计划，不得复用旧 approval hash。
+没有第二块屏幕又不想被 Dashboard 打扰时，可以改用 [ego-browser](#用-ego-browser-代替-chrome实验性只读) 读取草稿（目前只读）。另一种做法是在 `browser.display` 里填写显示器名字（例如第二台显示器，或 [yomado](https://github.com/chekusu/yomado) 这类工具创建的虚拟屏），DashBye 会把它自己的 Chrome 窗口移到那块屏上（仅限 macOS）；其他 Chrome 窗口不受影响。名字可以写一部分，但必须只匹配到一块显示器；找不到时窗口留在原处并给出提示。DashBye 不依赖 yomado 或其他任何工具。构建包、资源或 Dashboard 草稿变化后，要重新生成计划，不得复用旧 approval hash。
 
 DashBye 没有后端或遥测。外部 Agent 如何处理文件及对话内容，另由该 Agent 的权限和数据政策决定。
 

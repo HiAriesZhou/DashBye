@@ -160,7 +160,7 @@ DashBye saves the draft and immediately reads it back. In this example, the firs
 
 ## Working on another screen (optional)
 
-DashBye uses your normal screen by default. To keep its Chrome window off the screen you are working on, set `browser.display` in `dashbye.config.yml` to the name of another display, such as a second monitor; DashBye then moves only its own window there (macOS). One way to get a spare screen without extra hardware is a virtual display, for example [yomado](https://github.com/chekusu/yomado), which creates named virtual displays on macOS. DashBye does not require yomado or any other tool for this.
+DashBye uses your normal screen by default. On macOS, `DASHBYE_BROWSER=ego` reads the Chrome Web Store draft through [ego-browser](https://github.com/HiAriesZhou/DashBye/blob/main/docs/usage.md#ego-browser-instead-of-chrome-experimental-read-only) in its own task space, so nothing opens over your work; this mode is experimental and read-only (`doctor`, `plan`) for now. To keep the dedicated Chrome window off the screen you are working on, set `browser.display` in `dashbye.config.yml` to the name of another display, such as a second monitor; DashBye then moves only its own window there (macOS). One way to get a spare screen without extra hardware is a virtual display, for example [yomado](https://github.com/chekusu/yomado), which creates named virtual displays on macOS. DashBye does not require yomado or any other tool for this.
 
 ```yaml
 browser:
@@ -175,6 +175,8 @@ This is an early technical release for macOS, Windows, and Linux. Exercised on r
 - **Chrome Web Store:** package upload, artwork replacement, selected privacy-copy changes, draft saving, and read-back.
 - **Firefox Add-ons:** one `dashbye submit` from validation upload to version read-back, and a listing update after AMO approved that version.
 - **Microsoft Edge Add-ons:** one package upload to a draft submission.
+
+Experimental: read-only `doctor` and `plan` through ego-browser on macOS, exercised on one real item; draft writes still need the dedicated Chrome.
 
 Still unverified: multiple locales, collected-data and certification changes, and new permission confirmations. On Windows and Linux, CI checks only that DashBye finds and opens Chrome; sign-in and Dashboard use there are unverified.
 

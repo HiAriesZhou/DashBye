@@ -58,7 +58,13 @@ Dashboard URL so the running instance opens a window. A person signs in,
 and `session.ts` waits for that in a terminal before selecting the intended item.
 Plans and the last remote state read (`plan --remote`) are saved in the platform
 state directory (`paths.ts`), outside every repository. `displays.ts` can move
-DashBye's own window to the display named in `browser.display` (macOS). Browser selectors are
+DashBye's own window to the display named in `browser.display` (macOS).
+
+With `DASHBYE_BROWSER=ego` (`browser.ts`), `ego.ts` runs scripts through the
+`ego-browser nodejs` command in DashBye's own task space instead of connecting to
+Chrome, and `ego-dashboard.ts` reads the same Dashboard state read-only. Both
+adapters share the self-contained page readers in `dashboard-dom.ts`. The CLI refuses
+Chrome draft writes in this mode. Browser selectors are
 guarded by page, heading, language, and final state checks. A mismatch stops the run
 instead of guessing another field or item.
 
