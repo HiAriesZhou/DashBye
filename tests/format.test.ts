@@ -68,6 +68,12 @@ test('summarizes doctor results with a next step when Chrome is not running', ()
   const windowless = formatDoctor({ config: 'dashbye.config.yml', artifactVersion: '1.4.2', issues: [], browser: { connected: false, matchingEditTabs: 0, dashboardTabs: 0, noWindow: true, error: 'running without an open window' } });
   assert.match(windowless, /Chrome: running without an open window; run "dashbye doctor --login" to open one/);
   assert.doesNotMatch(windowless, /not reachable/);
+  const egoUp = formatDoctor({ config: 'dashbye.config.yml', artifactVersion: '1.4.2', issues: [], browser: { browser: 'ego', connected: true, profileId: 'Profile 2', spaceName: 'dashbye-aaaaaaaa', matchingEditTabs: 1, dashboardTabs: 1 } });
+  assert.match(egoUp, /ego: connected \(Profile 2\) · 1 Dashboard tab, 1 for this item/);
+  const egoLogin = formatDoctor({ config: 'dashbye.config.yml', artifactVersion: '1.4.2', issues: [], browser: { browser: 'ego', connected: true, profileId: 'Profile 2', spaceName: 'dashbye-aaaaaaaa', userControl: true, matchingEditTabs: 0, dashboardTabs: 0 } });
+  assert.match(egoLogin, /ego: connected \(waiting for manual sign-in in task space "dashbye-aaaaaaaa"\)/);
+  const egoDown = formatDoctor({ config: 'dashbye.config.yml', artifactVersion: '1.4.2', issues: [], browser: { browser: 'ego', connected: false, matchingEditTabs: 0, dashboardTabs: 0, error: 'ego-browser is not running' } });
+  assert.match(egoDown, /ego: not available \(ego-browser is not running\); start ego-browser and run "dashbye doctor --login"/);
 });
 
 test('warns that a locked draft will not be written', () => {

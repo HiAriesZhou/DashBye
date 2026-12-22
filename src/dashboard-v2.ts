@@ -9,13 +9,13 @@ import type { DashboardState, DesiredState, ReconciliationPlan } from './reconci
 import { dashboardVersionPattern } from './version.js';
 import type { LoadedWorkspace } from './workspace.js';
 
-const sectionSelector = '.TVM7Wc';
+export const sectionSelector = '.TVM7Wc';
 const dashboardEntry = 'https://chromewebstore.google.com/devconsole';
 const dashboardHosts = new Set(['chrome.google.com', 'chromewebstore.google.com']);
 
 const dataLabels = COLLECTED_DATA_LABELS;
 
-const certificationLabels = {
+export const certificationLabels = {
   noSaleOrTransfer: 'I do not sell or transfer user data to third parties, outside of the approved use cases',
   relatedToSinglePurpose: "I do not use or transfer user data for purposes that are unrelated to my item's single purpose",
   noCreditworthinessUse: 'I do not use or transfer user data to determine creditworthiness or for lending purposes',
