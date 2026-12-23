@@ -1,9 +1,12 @@
 ---
-import { releaseTranscript } from '../lib/copy';
+import { copy, releaseTranscript, type Lang } from '../lib/copy';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
 ---
-<figure class="term" aria-label="Example output of dashbye release">
+<figure class="term" aria-label={copy[lang].release.terminalLabel}>
   <div class="chrome" aria-hidden="true"><i></i><i></i><i></i><span>~/extension</span></div>
-  <pre><code>{releaseTranscript.map((line, index) => (
+  <pre lang="en"><code>{releaseTranscript.map((line, index) => (
     <span class:list={['line', line.kind]} style={`--i:${index}`}>{
       line.kind === 'cmd' ? <><span class="prompt" aria-hidden="true">$ </span>{line.text}</>
       : line.kind === 'ask' ? <>{line.text}<b>{line.answer}</b></>

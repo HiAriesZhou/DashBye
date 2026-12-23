@@ -13,7 +13,7 @@ const install = 'npm install --global dashbye';
 <div class="card">
   <div class="line cmd">
     <code><span class="dollar" aria-hidden="true">$ </span>{install}</code>
-    <CopyButton lang={lang} text={install} />
+    <CopyButton lang={lang} text={install} label={copy[lang].copy.installLabel} />
   </div>
   <a class="line ask" href={links.github} aria-label={t.label}>
     <span class="q">{t.question} <span class="yn">[<b>Y</b>/n]</span><span class="caret"></span></span>

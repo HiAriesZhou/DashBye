@@ -19,14 +19,14 @@ const t = copy[lang];
     <div class="actions"><InstallCard lang={lang} /></div>
     <Facts lang={lang} />
   </div>
-  <Image class="mascot" src={mascot} alt={t.hero.mascotAlt} width={440} widths={[280, 440, 880]} sizes="(min-width: 900px) 440px, 280px" loading="eager" fetchpriority="high" />
+  <Image class="mascot" src={mascot} alt={t.hero.mascotAlt} width={400} widths={[256, 400, 800]} sizes="(min-width: 900px) 400px, 128px" loading="eager" fetchpriority="high" />
 </section>
 
 <section class="wrap release" aria-labelledby="release-title">
   <p class="eyebrow"><code>{t.release.eyebrow}</code></p>
   <h2 id="release-title">{t.release.title}</h2>
   <div class="release-grid">
-    <Terminal />
+    <Terminal lang={lang} />
     <ol class="notes">
       {t.release.notes.map(note => (
         <li><strong>{note.term}</strong><span>{note.text}</span></li>
@@ -81,7 +81,7 @@ const t = copy[lang];
     <p>{t.agent.intro}</p>
   </div>
   <div class="prompt">
-    <div class="prompt-bar"><CopyButton lang={lang} text={agentPrompt[lang]} tone="dark" /></div>
+    <div class="prompt-bar"><CopyButton lang={lang} text={agentPrompt[lang]} label={t.copy.promptLabel} tone="dark" /></div>
     <pre><code>{agentPrompt[lang]}</code></pre>
   </div>
   <div class="split">

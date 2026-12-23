@@ -20,6 +20,5 @@ export const links = {
   brand: 'https://github.com/HiAriesZhou/DashBye/blob/main/TRADEMARK.md',
   validation: 'https://github.com/HiAriesZhou/DashBye/blob/main/docs/validation.md',
   security: 'https://github.com/HiAriesZhou/DashBye/blob/main/docs/security.md',
-  schema: 'https://github.com/HiAriesZhou/DashBye/blob/main/docs/store-schema.md',
   author: 'https://x.com/AriesZhou',
 };
