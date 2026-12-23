@@ -93,6 +93,12 @@ export async function createDesiredState(workspace: LoadedWorkspace): Promise<De
   if (!locale) throw new Error('target language is absent from release locales');
   const privacy = workspace.release.privacy;
   const screenshots = locale.screenshots.length ? locale.screenshots : workspace.release.listing.globalScreenshots;
+  const [iconVisualHash, screenshotVisualHashes, smallPromoVisualHash, marqueePromoVisualHash] = await Promise.all([
+    visualHashFile(workspace.release.listing.assets.icon),
+    Promise.all(screenshots.map(detailHashFile)),
+    workspace.release.listing.assets.smallPromo ? visualHashFile(workspace.release.listing.assets.smallPromo) : Promise.resolve(null),
+    workspace.release.listing.assets.marqueePromo ? visualHashFile(workspace.release.listing.assets.marqueePromo) : Promise.resolve(null),
+  ]);
   return {
     itemId: workspace.config.target.itemId,
     packageVersion: workspace.artifact.manifest.version,
@@ -102,10 +108,10 @@ export async function createDesiredState(workspace: LoadedWorkspace): Promise<De
       descriptionHash: sha256(locale.descriptionText),
       category: workspace.release.listing.category,
       promoVideoUrlHash: hashNullable(locale.promoVideoUrl ?? workspace.release.listing.globalPromoVideoUrl),
-      iconVisualHash: await visualHashFile(workspace.release.listing.assets.icon),
-      screenshotVisualHashes: await Promise.all(screenshots.map(detailHashFile)),
-      smallPromoVisualHash: workspace.release.listing.assets.smallPromo ? await visualHashFile(workspace.release.listing.assets.smallPromo) : null,
-      marqueePromoVisualHash: workspace.release.listing.assets.marqueePromo ? await visualHashFile(workspace.release.listing.assets.marqueePromo) : null,
+      iconVisualHash,
+      screenshotVisualHashes,
+      smallPromoVisualHash,
+      marqueePromoVisualHash,
       officialUrlHash: hashNullable(workspace.release.listing.officialUrl),
       homepageUrlHash: hashNullable(workspace.release.listing.homepageUrl),
       supportUrlHash: hashNullable(workspace.release.listing.supportUrl),

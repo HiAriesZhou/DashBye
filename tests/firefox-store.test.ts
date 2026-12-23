@@ -4,16 +4,16 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
-import sharp from 'sharp';
 import YAML from 'yaml';
 import { loadFirefoxRelease } from '../src/stores/firefox/release.js';
 import { applyFirefoxListing, planFirefox, uploadFirefoxForValidation } from '../src/stores/firefox/index.js';
 import type { AmoAddon } from '../src/stores/firefox/amo.js';
 import { sha256 } from '../src/hash.js';
 import { firefoxApprovalHash, type FirefoxPlan } from '../src/stores/firefox/plan.js';
+import { solidPng } from './helpers/test-image.js';
 
 async function png(color: string): Promise<Buffer> {
-  return sharp({ create: { width: 1280, height: 800, channels: 3, background: color } }).png().toBuffer();
+  return solidPng(1280, 800, color);
 }
 
 async function fixture(firefox: unknown, extra: Record<string, unknown> = {}) {

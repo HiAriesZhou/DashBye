@@ -26,7 +26,7 @@
     "dashbye": "dist/src/cli.js"
   },
   "files": [
-    "dist/src",
+    "dist/src/**/*.js",
     "docs/store-schema.md",
     "examples",
     "README.md",
@@ -48,10 +48,12 @@
   },
   "dependencies": {
     "fflate": "^0.8.3",
-    "playwright-core": "^1.62.1",
-    "sharp": "^0.35.4",
+    "jpeg-js": "^0.4.4",
     "undici": "^7.30.1",
     "yaml": "^2.8.1"
+  },
+  "optionalDependencies": {
+    "playwright-core": "^1.62.1"
   },
   "devDependencies": {
     "@types/node": "^22.18.6",

@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import sharp from 'sharp';
 import YAML from 'yaml';
-import { fileHash, objectHash } from '../../hash.js';
+import { objectHash, sha256 } from '../../hash.js';
+import { readImageMeta } from '../../image-meta.js';
 import { nullableText, pathFrom, record, stringList, text } from '../../parse.js';
 
 export type FirefoxRelease = {
@@ -18,14 +18,30 @@ export type FirefoxRelease = {
   hash: string;
 };
 
-export async function readText(path: string, label = 'description'): Promise<string> {
-  return (await readFile(path, 'utf8').catch(() => { throw new Error(`cannot read ${label}: ${basename(path)}`); }))
-    .replace(/\r\n/g, '\n').replace(/\n+$/, '');
+async function readTextWithHash(path: string, label = 'description'): Promise<{ text: string; hash: string }> {
+  const bytes = await readFile(path).catch(() => { throw new Error(`cannot read ${label}: ${basename(path)}`); });
+  return {
+    text: bytes.toString('utf8').replace(/\r\n/g, '\n').replace(/\n+$/, ''),
+    hash: sha256(bytes),
+  };
 }
 
-async function checkImage(path: string): Promise<void> {
-  const metadata = await sharp(path).metadata().catch(() => { throw new Error(`cannot read Firefox screenshot: ${basename(path)}`); });
-  if (!['png', 'jpeg'].includes(metadata.format ?? '')) throw new Error(`Firefox screenshots must be PNG or JPEG: ${basename(path)}`);
+export async function readText(path: string, label = 'description'): Promise<string> {
+  return (await readTextWithHash(path, label)).text;
+}
+
+async function checkAndHashImage(path: string): Promise<string> {
+  const bytes = await readFile(path).catch(() => { throw new Error(`cannot read Firefox screenshot: ${basename(path)}`); });
+  let metadata;
+  try {
+    metadata = readImageMeta(bytes);
+  } catch {
+    throw new Error(`cannot read Firefox screenshot: ${basename(path)}`);
+  }
+  if (metadata.format !== 'png' && metadata.format !== 'jpeg') {
+    throw new Error(`Firefox screenshots must be PNG or JPEG: ${basename(path)}`);
+  }
+  return sha256(bytes);
 }
 
 // `stores.firefox` in release.yml holds AMO-only fields; anything it omits falls back
@@ -49,20 +65,25 @@ export async function loadFirefoxRelease(resources: string): Promise<FirefoxRele
     ? stringList(firefox.screenshots, 'stores.firefox.screenshots')
     : [...stringList(locale.screenshots, `listing.locales.${language}.screenshots`), ...stringList(listing.globalScreenshots, 'listing.globalScreenshots')]
   ).map(file => pathFrom(resources, file));
-  for (const file of screenshots) await checkImage(file);
   const reviewerFile = nullableText(firefox.reviewerNotes, 'stores.firefox.reviewerNotes');
   const reviewerPath = reviewerFile ? pathFrom(resources, reviewerFile) : null;
 
+  const [descriptionData, reviewerData, screenshotHashes] = await Promise.all([
+    descriptionPath ? readTextWithHash(descriptionPath) : Promise.resolve(null),
+    reviewerPath ? readTextWithHash(reviewerPath, 'reviewer notes') : Promise.resolve(null),
+    Promise.all(screenshots.map(checkAndHashImage)),
+  ]);
+
   const release = {
     summary,
-    description: descriptionPath ? await readText(descriptionPath) : null,
+    description: descriptionData ? descriptionData.text : null,
     homepageUrl: firefox.homepageUrl !== undefined ? nullableText(firefox.homepageUrl, 'stores.firefox.homepageUrl') : nullableText(listing.homepageUrl, 'listing.homepageUrl'),
     supportUrl: firefox.supportUrl !== undefined ? nullableText(firefox.supportUrl, 'stores.firefox.supportUrl') : nullableText(listing.supportUrl, 'listing.supportUrl'),
     supportEmail: nullableText(firefox.supportEmail, 'stores.firefox.supportEmail'),
     categories: stringList(firefox.categories, 'stores.firefox.categories'),
     screenshots,
-    reviewerNotes: reviewerPath ? await readText(reviewerPath, 'reviewer notes') : null,
+    reviewerNotes: reviewerData ? reviewerData.text : null,
   };
-  const files = await Promise.all([...(descriptionPath ? [descriptionPath] : []), ...(reviewerPath ? [reviewerPath] : []), ...screenshots].map(fileHash));
+  const files = [...(descriptionData ? [descriptionData.hash] : []), ...(reviewerData ? [reviewerData.hash] : []), ...screenshotHashes];
   return { ...release, hash: objectHash({ release, files }) };
 }

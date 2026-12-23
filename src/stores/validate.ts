@@ -47,6 +47,7 @@ async function packageIssues(store: StoreId, artifact: string): Promise<{ versio
 }
 
 async function unconfiguredHints(setup: ProjectSetup): Promise<string[]> {
+  if (STORE_IDS.every(store => Boolean(setup.targets[store]))) return [];
   const detection = await detectStores(setup.project);
   return STORE_IDS.flatMap(store => {
     if (setup.targets[store]) return [];
@@ -55,25 +56,52 @@ async function unconfiguredHints(setup: ProjectSetup): Promise<string[]> {
   });
 }
 
+type StoreCheck = {
+  store: StoreId;
+  chrome?: StoresValidation['chrome'];
+  version?: { version: string; kind: string };
+  issues: StoreIssue[];
+};
+
+async function validateStore(configPath: string, setup: ProjectSetup, store: StoreId, overrides: WorkspaceOverrides): Promise<StoreCheck> {
+  if (store === 'chrome') {
+    const chrome = await chromeValidation(configPath, overrides);
+    return {
+      store,
+      chrome,
+      version: { version: chrome.artifact.version, kind: chrome.artifact.kind },
+      issues: chrome.issues.map(issue => ({ ...issue, store })),
+    };
+  }
+  const target = setup.targets[store]!;
+  if (store === 'firefox') {
+    const [pkg, listingIssue] = await Promise.all([
+      packageIssues(store, target.artifact),
+      loadFirefoxRelease(setup.resources).then(
+        () => null,
+        error => ({ store, severity: 'error' as const, code: 'firefox_listing', message: message(error) }),
+      ),
+    ]);
+    return {
+      store,
+      ...(pkg.version ? { version: pkg.version } : {}),
+      issues: listingIssue ? [...pkg.issues, listingIssue] : pkg.issues,
+    };
+  }
+  const pkg = await packageIssues(store, target.artifact);
+  return { store, ...(pkg.version ? { version: pkg.version } : {}), issues: pkg.issues };
+}
+
 export async function validateStores(configPath: string, setup: ProjectSetup, stores: StoreId[], overrides: WorkspaceOverrides): Promise<StoresValidation> {
-  const result: StoresValidation = { packages: {}, issues: [], hints: await unconfiguredHints(setup) };
-  for (const store of stores) {
-    if (store === 'chrome') {
-      const chrome = await chromeValidation(configPath, overrides);
-      result.chrome = chrome;
-      result.packages.chrome = { version: chrome.artifact.version, kind: chrome.artifact.kind };
-      result.issues.push(...chrome.issues.map(issue => ({ ...issue, store })));
-      continue;
-    }
-    const target = setup.targets[store]!;
-    const { version, issues } = await packageIssues(store, target.artifact);
-    if (version) result.packages[store] = version;
-    result.issues.push(...issues);
-    if (store === 'firefox') {
-      await loadFirefoxRelease(setup.resources).catch(error => {
-        result.issues.push({ store, severity: 'error', code: 'firefox_listing', message: message(error) });
-      });
-    }
+  const [hints, checks] = await Promise.all([
+    unconfiguredHints(setup),
+    Promise.all(stores.map(store => validateStore(configPath, setup, store, overrides))),
+  ]);
+  const result: StoresValidation = { packages: {}, issues: [], hints };
+  for (const check of checks) {
+    if (check.chrome) result.chrome = check.chrome;
+    if (check.version) result.packages[check.store] = check.version;
+    result.issues.push(...check.issues);
   }
   const versions = new Set(Object.values(result.packages).map(entry => entry!.version));
   if (versions.size > 1) {

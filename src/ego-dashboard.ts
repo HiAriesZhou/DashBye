@@ -1,6 +1,7 @@
 import { egoConfig, egoSpaceName, type EgoConfig } from './browser.js';
 import { certificationLabels, languageOptionCandidates, LoginRequiredError, sectionSelector } from './dashboard-v2.js';
-import { readRemoteCode, readSelectedCombo } from './dashboard-dom.js';
+import { itemEditUrlFromDashboardUrl, itemSectionUrl, readRemoteCode, readSelectedCombo } from './dashboard-dom.js';
+import { originalImageSource } from './dashboard-image.js';
 import { EGO_PROFILE_HELPER, runEgoScript, type EgoRunner } from './ego.js';
 import { fieldsLocked, UNLOCKED, type EditLock } from './edit-lock.js';
 import { detailHash, visualHash } from './image-fingerprint.js';
@@ -43,13 +44,12 @@ export type RawEgoDashboardRead =
 
 export async function finalizeEgoDashboardState(itemId: string, raw: RawEgoDashboardRead): Promise<DashboardState> {
   if (raw.loginRequired) throw new EgoLoginRequiredError();
-  const iconVisualHash = raw.listing.iconBase64 ? await visualHash(Buffer.from(raw.listing.iconBase64, 'base64')) : null;
-  const smallPromoVisualHash = raw.listing.smallPromoBase64 ? await visualHash(Buffer.from(raw.listing.smallPromoBase64, 'base64')) : null;
-  const marqueePromoVisualHash = raw.listing.marqueePromoBase64 ? await visualHash(Buffer.from(raw.listing.marqueePromoBase64, 'base64')) : null;
-  const screenshotVisualHashes: string[] = [];
-  for (const encoded of raw.listing.screenshotBase64s) {
-    screenshotVisualHashes.push(await detailHash(Buffer.from(encoded, 'base64')));
-  }
+  const [iconVisualHash, smallPromoVisualHash, marqueePromoVisualHash, screenshotVisualHashes] = await Promise.all([
+    raw.listing.iconBase64 ? visualHash(Buffer.from(raw.listing.iconBase64, 'base64')) : Promise.resolve(null),
+    raw.listing.smallPromoBase64 ? visualHash(Buffer.from(raw.listing.smallPromoBase64, 'base64')) : Promise.resolve(null),
+    raw.listing.marqueePromoBase64 ? visualHash(Buffer.from(raw.listing.marqueePromoBase64, 'base64')) : Promise.resolve(null),
+    Promise.all(raw.listing.screenshotBase64s.map(encoded => detailHash(Buffer.from(encoded, 'base64')))),
+  ]);
   const editLock: EditLock = {
     ...UNLOCKED,
     pendingReview: raw.pendingReview,
@@ -109,31 +109,8 @@ function isLoginUrl(value) {
   try { return new URL(value).hostname === 'accounts.google.com'; } catch { return false; }
 }
 
-function itemEditUrlFromDash(value, itemId) {
-  try {
-    const url = new URL(value);
-    if (url.hostname !== 'chrome.google.com' && url.hostname !== 'chromewebstore.google.com') return null;
-    const seg = url.pathname.split('/').filter(Boolean);
-    const dashIdx = seg.indexOf('devconsole');
-    const pubId = seg[dashIdx + 1];
-    if (dashIdx < 0 || !pubId || pubId === itemId) return null;
-    url.pathname = '/' + [...seg.slice(0, dashIdx + 2), itemId, 'edit'].join('/');
-    url.search = '';
-    url.hash = '';
-    return url.toString();
-  } catch { return null; }
-}
-
-function sectionUrl(value, itemId, name) {
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' || (url.hostname !== 'chrome.google.com' && url.hostname !== 'chromewebstore.google.com')) return null;
-    const seg = url.pathname.split('/').filter(Boolean);
-    const idx = seg.indexOf(itemId);
-    if (!seg.includes('devconsole') || idx < 0 || seg[idx + 1] !== 'edit') return null;
-    return url.origin + '/' + seg.slice(0, idx + 2).join('/') + SECTION_SUFFIX[name];
-  } catch { return null; }
-}
+const itemEditUrlFromDash = ${itemEditUrlFromDashboardUrl.toString()};
+const sectionUrl = ${itemSectionUrl.toString()};
 
 const profs = await profiles();
 const profile = resolveProfile(profs, input.requestedProfile);
@@ -156,7 +133,7 @@ if (!target) {
   const cur = await page.url();
   if (isLoginUrl(cur)) return { loginRequired: true };
   if (!isDashUrl(cur)) await page.goto(DASHBOARD_ENTRY);
-  for (let attempt = 0; attempt < 80; attempt += 1) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
     const now = await page.url();
     if (isLoginUrl(now)) return { loginRequired: true };
     const derived = itemEditUrlFromDash(now, input.itemId);
@@ -169,13 +146,13 @@ if (!target) {
       const resolved = new URL(foundHref, now).toString();
       if (isExactEdit(resolved, input.itemId)) { target = resolved; break; }
     }
-    await sleep(250);
+    await sleep(100);
   }
 }
 if (!target) throw new Error('Dashboard publisher context is unavailable; select the publisher in ego-browser');
 
 await page.goto(target);
-for (let attempt = 0; attempt < 80; attempt += 1) {
+for (let attempt = 0; attempt < 200; attempt += 1) {
   const now = await page.url();
   if (isLoginUrl(now)) return { loginRequired: true };
   if (isExactEdit(now, input.itemId)) {
@@ -185,7 +162,7 @@ for (let attempt = 0; attempt < 80; attempt += 1) {
     });
     if (ready) break;
   }
-  await sleep(250);
+  await sleep(100);
 }
 if (!isExactEdit(await page.url(), input.itemId)) throw new Error('Dashboard item editor did not load');
 
@@ -211,18 +188,18 @@ async function openSection(name) {
       await page.goto(direct);
     }
   }
-  for (let attempt = 0; attempt < 80; attempt += 1) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
     if (isLoginUrl(await page.url())) return false;
     if (await isSettled()) return true;
-    await sleep(250);
+    await sleep(100);
   }
   const direct = sectionUrl(await page.url(), input.itemId, name);
   if (!direct) throw new Error(name + ' page did not settle');
   await page.goto(direct);
-  for (let attempt = 0; attempt < 120; attempt += 1) {
+  for (let attempt = 0; attempt < 300; attempt += 1) {
     if (isLoginUrl(await page.url())) return false;
     if (await isSettled()) return true;
-    await sleep(250);
+    await sleep(100);
   }
   throw new Error(name + ' page did not settle');
 }
@@ -251,7 +228,7 @@ const packageVersion = await page.evaluate(sel => {
 // 2. Store listing
 if (!await openSection('Store listing')) return { loginRequired: true };
 
-const langSwitched = await page.evaluate(async ({ candidates }) => {
+const langState = await page.evaluate(async ({ candidates }) => {
   const visible = el => {
     const rect = el.getBoundingClientRect();
     const style = getComputedStyle(el);
@@ -261,20 +238,20 @@ const langSwitched = await page.evaluate(async ({ candidates }) => {
   const combo = Array.from(document.querySelectorAll('[role="combobox"]')).find(el => visible(el) && norm(el.innerText).includes('Language'));
   if (!combo) throw new Error('Language selector not found');
   const current = (${readSelectedCombo.toString()})('Language');
-  if (candidates.includes(current)) return true;
+  if (candidates.includes(current)) return 'unchanged';
   combo.click();
   for (let i = 0; i < 20; i += 1) {
     const options = Array.from(document.querySelectorAll('[role="option"]')).filter(visible);
     for (const candidate of candidates) {
       const matches = options.filter(opt => norm(opt.innerText) === candidate);
-      if (matches.length === 1) { matches[0].click(); return true; }
+      if (matches.length === 1) { matches[0].click(); return 'switched'; }
     }
     await new Promise(r => setTimeout(r, 100));
   }
-  return false;
+  return 'missing';
 }, { candidates: input.languageCandidates });
-if (!langSwitched) throw new Error('Language option not found: ' + input.language);
-await sleep(300);
+if (langState === 'missing') throw new Error('Language option not found: ' + input.language);
+if (langState === 'switched') await sleep(300);
 
 const listingRaw = await page.evaluate(async ({ sel }) => {
   const visible = el => {
@@ -282,7 +259,6 @@ const listingRaw = await page.evaluate(async ({ sel }) => {
     const style = getComputedStyle(el);
     return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
   };
-  const norm = s => String(s || '').replace(/\\s+/g, ' ').trim();
   const findSection = text => {
     const needle = text.toLowerCase();
     const match = Array.from(document.querySelectorAll(sel)).find(el => visible(el) && (el.innerText || '').toLowerCase().includes(needle));
@@ -291,15 +267,7 @@ const listingRaw = await page.evaluate(async ({ sel }) => {
   };
   const hasExactText = text => Array.from(document.querySelectorAll('*')).some(el => visible(el) && el.children.length === 0 && (el.textContent || '').trim() === text);
   const selectedCombo = ${readSelectedCombo.toString()};
-  const originalSource = src => {
-    try {
-      const url = new URL(src);
-      if (url.protocol === 'blob:' || (url.protocol === 'data:' && /^image\\//.test(url.pathname))) return src;
-      if (url.protocol !== 'https:' || !/^lh\\d+\\.googleusercontent\\.com$/.test(url.hostname) || url.search || url.hash) return null;
-      url.pathname = url.pathname.replace(/=[\\w-]*$/, '') + '=s0';
-      return url.toString();
-    } catch { return null; }
-  };
+  const originalSource = ${originalImageSource.toString()};
   const fetchImageBase64 = async img => {
     const rendered = img.currentSrc || img.src;
     const source = originalSource(rendered);
@@ -336,15 +304,21 @@ const listingRaw = await page.evaluate(async ({ sel }) => {
   const marqueePromoEl = firstImg('img[alt="Marquee promo tile"]');
   const screenshotEls = Array.from(screenshotsSection.querySelectorAll('img[alt^="Screenshot"]')).filter(visible);
   const seenPositions = new Set();
-  const screenshotBase64s = [];
+  const uniqueScreenshots = [];
   for (const img of screenshotEls) {
     const rect = img.getBoundingClientRect();
     if (!rect.width || !rect.height) continue;
     const key = [rect.x, rect.y, rect.width, rect.height].map(v => Math.round(v * 10) / 10).join(':');
     if (seenPositions.has(key)) continue;
     seenPositions.add(key);
-    screenshotBase64s.push(await fetchImageBase64(img));
+    uniqueScreenshots.push(img);
   }
+  const [iconBase64, smallPromoBase64, marqueePromoBase64, screenshotBase64s] = await Promise.all([
+    iconEl ? fetchImageBase64(iconEl) : Promise.resolve(null),
+    smallPromoEl ? fetchImageBase64(smallPromoEl) : Promise.resolve(null),
+    marqueePromoEl ? fetchImageBase64(marqueePromoEl) : Promise.resolve(null),
+    Promise.all(uniqueScreenshots.map(fetchImageBase64)),
+  ]);
 
   const fieldDisabledStates = Array.from(document.querySelectorAll('textarea, input[type="text"]'))
     .filter(visible)
@@ -358,10 +332,10 @@ const listingRaw = await page.evaluate(async ({ sel }) => {
     homepage,
     support,
     mature,
-    iconBase64: iconEl ? await fetchImageBase64(iconEl) : null,
+    iconBase64,
     screenshotBase64s,
-    smallPromoBase64: smallPromoEl ? await fetchImageBase64(smallPromoEl) : null,
-    marqueePromoBase64: marqueePromoEl ? await fetchImageBase64(marqueePromoEl) : null,
+    smallPromoBase64,
+    marqueePromoBase64,
     fieldDisabledStates,
   };
 }, { sel: input.sectionSelector });

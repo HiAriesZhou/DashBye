@@ -1,7 +1,8 @@
 import { createInterface } from 'node:readline';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import type { Browser, Page } from 'playwright-core';
 import { connectChrome, ensureChrome, type EnsureChromeResult } from './chrome.js';
 import { LoginRequiredError, selectDashboardPage } from './dashboard-v2.js';
+import { loadChromium } from './playwright.js';
 
 const LOGIN_POLL_MS = 3_000;
 const LOGIN_ATTEMPTS = 200; // about ten minutes
@@ -34,7 +35,7 @@ export type SessionDependencies = {
 
 const defaults: SessionDependencies = {
   ensure: ensureChrome,
-  connect: endpoint => chromium.connectOverCDP(endpoint, { timeout: 30_000 }),
+  connect: async endpoint => (await loadChromium()).connectOverCDP(endpoint, { timeout: 30_000 }),
   select: selectDashboardPage,
   sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
 };

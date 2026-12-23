@@ -1,6 +1,64 @@
-// DOM readers shared by the Chrome (Playwright) and ego adapters. Each function is
-// serialized into the page (page.evaluate or an ego script), so it must stay
+// DOM and URL helpers shared by the Chrome (Playwright) and ego adapters. Each
+// function may be serialized into a page or an ego script, so it must stay
 // self-contained: no imports, no references to other module-level names.
+
+export type DashboardSection = 'Package' | 'Store listing' | 'Privacy';
+
+export function isDashboardUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (url.hostname === 'chrome.google.com' || url.hostname === 'chromewebstore.google.com')
+      && url.pathname.split('/').includes('devconsole');
+  } catch {
+    return false;
+  }
+}
+
+export function isExactItemEditUrl(value: string, itemId: string): boolean {
+  if (!itemId) return false;
+  try {
+    const url = new URL(value);
+    const segments = url.pathname.split('/').filter(Boolean);
+    const itemIndex = segments.indexOf(itemId);
+    return (url.hostname === 'chrome.google.com' || url.hostname === 'chromewebstore.google.com')
+      && itemIndex >= 0 && segments[itemIndex + 1] === 'edit';
+  } catch {
+    return false;
+  }
+}
+
+export function itemEditUrlFromDashboardUrl(value: string, itemId: string): string | null {
+  try {
+    const url = new URL(value);
+    if (url.hostname !== 'chrome.google.com' && url.hostname !== 'chromewebstore.google.com') return null;
+    const segments = url.pathname.split('/').filter(Boolean);
+    const dashboardIndex = segments.indexOf('devconsole');
+    const publisherId = segments[dashboardIndex + 1];
+    if (dashboardIndex < 0 || !publisherId || publisherId === itemId) return null;
+    url.pathname = `/${[...segments.slice(0, dashboardIndex + 2), itemId, 'edit'].join('/')}`;
+    url.search = '';
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+// Section URL for the exact item only, built from the current edit URL on a
+// Dashboard host. Query and fragment are dropped.
+export function itemSectionUrl(value: string, itemId: string, name: DashboardSection): string | null {
+  const suffixes: Record<DashboardSection, string> = { Package: '/package', 'Store listing': '/listing', Privacy: '/privacy' };
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || (url.hostname !== 'chrome.google.com' && url.hostname !== 'chromewebstore.google.com')) return null;
+    const segments = url.pathname.split('/').filter(Boolean);
+    const itemIndex = segments.indexOf(itemId);
+    if (!segments.includes('devconsole') || itemIndex < 0 || segments[itemIndex + 1] !== 'edit') return null;
+    return `${url.origin}/${segments.slice(0, itemIndex + 2).join('/')}${suffixes[name]}`;
+  } catch {
+    return null;
+  }
+}
 
 // The Dashboard renders some comboboxes as an aria-labelled <input> whose value is
 // the selection (Official URL), and others as Material selects whose innerText

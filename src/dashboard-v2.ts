@@ -1,4 +1,12 @@
-import { clickCombo, readSelectedCombo } from './dashboard-dom.js';
+import {
+  clickCombo,
+  isDashboardUrl,
+  isExactItemEditUrl,
+  itemEditUrlFromDashboardUrl,
+  itemSectionUrl,
+  readSelectedCombo,
+  type DashboardSection,
+} from './dashboard-dom.js';
 import { readOriginalImage } from './dashboard-image.js';
 import { prepareApprovedUploads, type ApprovedUploads } from './approved-uploads.js';
 import { sha256 } from './hash.js';
@@ -10,9 +18,11 @@ import type { DashboardState, DesiredState, ReconciliationPlan } from './reconci
 import { dashboardVersionPattern } from './version.js';
 import type { LoadedWorkspace } from './workspace.js';
 
+export { isDashboardUrl, isExactItemEditUrl, itemEditUrlFromDashboardUrl, itemSectionUrl, type DashboardSection };
+
 export const sectionSelector = '.TVM7Wc';
 const dashboardEntry = 'https://chromewebstore.google.com/devconsole';
-const dashboardHosts = new Set(['chrome.google.com', 'chromewebstore.google.com']);
+const sectionSuffixes: Record<DashboardSection, string> = { Package: '/package', 'Store listing': '/listing', Privacy: '/privacy' };
 
 const dataLabels = COLLECTED_DATA_LABELS;
 
@@ -21,44 +31,6 @@ export const certificationLabels = {
   relatedToSinglePurpose: "I do not use or transfer user data for purposes that are unrelated to my item's single purpose",
   noCreditworthinessUse: 'I do not use or transfer user data to determine creditworthiness or for lending purposes',
 } as const;
-
-export function isDashboardUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return dashboardHosts.has(url.hostname) && url.pathname.split('/').includes('devconsole');
-  } catch {
-    return false;
-  }
-}
-
-export function isExactItemEditUrl(value: string, itemId: string): boolean {
-  try {
-    const url = new URL(value);
-    const segments = url.pathname.split('/').filter(Boolean);
-    const itemIndex = segments.indexOf(itemId);
-    return dashboardHosts.has(url.hostname)
-      && itemIndex >= 0 && segments[itemIndex + 1] === 'edit';
-  } catch {
-    return false;
-  }
-}
-
-export function itemEditUrlFromDashboardUrl(value: string, itemId: string): string | null {
-  try {
-    const url = new URL(value);
-    if (!dashboardHosts.has(url.hostname)) return null;
-    const segments = url.pathname.split('/').filter(Boolean);
-    const dashboardIndex = segments.indexOf('devconsole');
-    const publisherId = segments[dashboardIndex + 1];
-    if (dashboardIndex < 0 || !publisherId || publisherId === itemId) return null;
-    url.pathname = `/${[...segments.slice(0, dashboardIndex + 2), itemId, 'edit'].join('/')}`;
-    url.search = '';
-    url.hash = '';
-    return url.toString();
-  } catch {
-    return null;
-  }
-}
 
 export class LoginRequiredError extends Error {
   constructor() {
@@ -75,27 +47,8 @@ function loginRequired(value: string): boolean {
   }
 }
 
-export type DashboardSection = 'Package' | 'Store listing' | 'Privacy';
-
-const sectionSuffixes: Record<DashboardSection, string> = { Package: '/package', 'Store listing': '/listing', Privacy: '/privacy' };
-
-// Section URL for the exact item only, built from the current edit URL on a
-// Dashboard host. Query and fragment are dropped.
-export function itemSectionUrl(value: string, itemId: string, name: DashboardSection): string | null {
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' || !dashboardHosts.has(url.hostname)) return null;
-    const segments = url.pathname.split('/').filter(Boolean);
-    const itemIndex = segments.indexOf(itemId);
-    if (!segments.includes('devconsole') || itemIndex < 0 || segments[itemIndex + 1] !== 'edit') return null;
-    return `${url.origin}/${segments.slice(0, itemIndex + 2).join('/')}${sectionSuffixes[name]}`;
-  } catch {
-    return null;
-  }
-}
-
 async function waitForPublisherScopedUrl(page: Page, itemId: string): Promise<string> {
-  for (let attempt = 0; attempt < 80; attempt += 1) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
     if (loginRequired(page.url())) throw new LoginRequiredError();
     const derived = itemEditUrlFromDashboardUrl(page.url(), itemId);
     if (derived) return derived;
@@ -107,19 +60,19 @@ async function waitForPublisherScopedUrl(page: Page, itemId: string): Promise<st
         if (isExactItemEditUrl(target, itemId)) return target;
       }
     }
-    await new Promise(resolve => setTimeout(resolve, 250));
+    await new Promise(resolve => setTimeout(resolve, 100));
   }
   throw new Error('Dashboard publisher context is unavailable; select the publisher in the dedicated Chrome window');
 }
 
 async function waitForItemEditor(page: Page, itemId: string): Promise<void> {
-  for (let attempt = 0; attempt < 120; attempt += 1) {
+  for (let attempt = 0; attempt < 300; attempt += 1) {
     if (loginRequired(page.url())) throw new LoginRequiredError();
     if (isExactItemEditUrl(page.url(), itemId)) {
       const navigation = page.getByRole('link', { name: 'Package', exact: true });
       if (await navigation.count()) return;
     }
-    await new Promise(resolve => setTimeout(resolve, 250));
+    await new Promise(resolve => setTimeout(resolve, 100));
   }
   if (!isExactItemEditUrl(page.url(), itemId)) throw new Error('Dashboard navigation reached a different item');
   throw new Error('configured Dashboard item is unavailable');
@@ -282,26 +235,27 @@ async function imageHash(locator: Locator): Promise<string | null> {
 }
 
 async function imageHashes(locator: Locator): Promise<string[]> {
-  const hashes: string[] = [];
-  const positions = new Set<string>();
   const visible = locator.filter({ visible: true });
-  for (let index = 0; index < await visible.count(); index += 1) {
-    const image = visible.nth(index);
-    const box = await image.boundingBox();
+  const count = await visible.count();
+  if (count === 0) return [];
+  const boxes = await Promise.all(Array.from({ length: count }, (_, index) => visible.nth(index).boundingBox()));
+  const positions = new Set<string>();
+  const unique: Locator[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const box = boxes[index];
     if (!box) continue;
     const position = [box.x, box.y, box.width, box.height].map(value => Math.round(value * 10) / 10).join(':');
     if (positions.has(position)) continue;
     positions.add(position);
-    hashes.push(await detailHash(await readOriginalImage(image)));
+    unique.push(visible.nth(index));
   }
-  return hashes;
+  return Promise.all(unique.map(async image => detailHash(await readOriginalImage(image))));
 }
 
 async function readPackageVersion(page: Page, itemId: string): Promise<string | null> {
   await openPage(page, itemId, 'Package');
-  const cards = page.locator(sectionSelector).filter({ visible: true });
-  for (let index = 0; index < await cards.count(); index += 1) {
-    const text = await cards.nth(index).innerText();
+  const texts = await page.locator(sectionSelector).filter({ visible: true }).allInnerTexts();
+  for (const text of texts) {
     if (!/\bdraft\b/i.test(text)) continue;
     const version = text.match(dashboardVersionPattern())?.[0];
     if (version) return version;
@@ -329,22 +283,46 @@ async function chooseLanguage(page: Page, language: string): Promise<void> {
 async function readListing(page: Page, itemId: string, language: string): Promise<DashboardState['listing']> {
   await openPage(page, itemId, 'Store listing');
   await chooseLanguage(page, language);
-  const description = await page.locator('textarea').filter({ visible: true }).first().inputValue();
-  const screenshotsSection = await section(page, await page.getByText('Localized screenshots', { exact: true }).count() ? 'Localized screenshots' : 'Screenshots');
-  const videoSection = await section(page, await page.getByText('Localized promo video', { exact: true }).count() ? 'Localized promo video' : 'Global promo video');
-  const official = await selectedCombo(page, 'Official URL');
-  const homepage = await (await section(page, 'Homepage URL')).locator('input[type="text"]').inputValue();
-  const support = await (await section(page, 'Support URL')).locator('input[type="text"]').inputValue();
-  const mature = await (await section(page, 'Mature content')).getByRole('switch').getAttribute('aria-checked');
+  const [hasLocalizedScreenshots, hasLocalizedVideo] = await Promise.all([
+    page.getByText('Localized screenshots', { exact: true }).count(),
+    page.getByText('Localized promo video', { exact: true }).count(),
+  ]);
+  const [
+    description,
+    category,
+    promoVideoUrl,
+    official,
+    homepage,
+    support,
+    mature,
+    iconVisualHash,
+    screenshotVisualHashes,
+    smallPromoVisualHash,
+    marqueePromoVisualHash,
+  ] = await Promise.all([
+    page.locator('textarea').filter({ visible: true }).first().inputValue(),
+    selectedCombo(page, 'Category'),
+    section(page, hasLocalizedVideo ? 'Localized promo video' : 'Global promo video')
+      .then(s => s.locator('input[type="text"]').inputValue()),
+    selectedCombo(page, 'Official URL'),
+    section(page, 'Homepage URL').then(s => s.locator('input[type="text"]').inputValue()),
+    section(page, 'Support URL').then(s => s.locator('input[type="text"]').inputValue()),
+    section(page, 'Mature content').then(s => s.getByRole('switch').getAttribute('aria-checked')),
+    imageHash(page.locator('img[alt="Store icon"]')),
+    section(page, hasLocalizedScreenshots ? 'Localized screenshots' : 'Screenshots')
+      .then(s => imageHashes(s.locator('img[alt^="Screenshot"]'))),
+    imageHash(page.locator('img[alt="Small promo tile"]')),
+    imageHash(page.locator('img[alt="Marquee promo tile"]')),
+  ]);
   return {
     language,
     descriptionHash: sha256(description),
-    category: await selectedCombo(page, 'Category'),
-    promoVideoUrlHash: await videoSection.locator('input[type="text"]').inputValue().then(value => value ? sha256(value) : null),
-    iconVisualHash: await imageHash(page.locator('img[alt="Store icon"]')),
-    screenshotVisualHashes: await imageHashes(screenshotsSection.locator('img[alt^="Screenshot"]')),
-    smallPromoVisualHash: await imageHash(page.locator('img[alt="Small promo tile"]')),
-    marqueePromoVisualHash: await imageHash(page.locator('img[alt="Marquee promo tile"]')),
+    category,
+    promoVideoUrlHash: promoVideoUrl ? sha256(promoVideoUrl) : null,
+    iconVisualHash,
+    screenshotVisualHashes,
+    smallPromoVisualHash,
+    marqueePromoVisualHash,
     officialUrlHash: official && official !== 'None' ? sha256(official) : null,
     homepageUrlHash: homepage ? sha256(homepage) : null,
     supportUrlHash: support ? sha256(support) : null,
@@ -360,45 +338,56 @@ async function sectionTextArea(page: Page, label: string): Promise<string> {
 }
 
 async function readPermissionJustifications(page: Page): Promise<Record<string, string>> {
+  const entries = await page.locator(sectionSelector).filter({ visible: true }).evaluateAll(cards =>
+    cards.flatMap(card => {
+      const label = ((card as HTMLElement).innerText ?? '').match(/^([A-Za-z][A-Za-z0-9_.-]*) justification\b/m)?.[1];
+      if (!label) return [];
+      const textarea = card.querySelector('textarea');
+      return textarea ? [[label, textarea.value] as const] : [];
+    }));
   const hashes: Record<string, string> = {};
-  const cards = page.locator(sectionSelector).filter({ visible: true });
-  for (let index = 0; index < await cards.count(); index += 1) {
-    const card = cards.nth(index);
-    const label = (await card.innerText()).match(/^([A-Za-z][A-Za-z0-9_.-]*) justification\b/m)?.[1];
-    if (!label) continue;
-    const textarea = card.locator('textarea').first();
-    if (await textarea.count() !== 1) continue;
-    hashes[label] = sha256(await textarea.inputValue());
-  }
+  for (const [label, value] of entries) hashes[label] = sha256(value);
   return hashes;
 }
 
 async function readPrivacy(page: Page, itemId: string): Promise<DashboardState['privacy']> {
   await openPage(page, itemId, 'Privacy');
-  const permissionJustificationHashes = await readPermissionJustifications(page);
   const hostSection = page.locator(sectionSelector).filter({ hasText: 'Host permission justification', visible: true }).first();
-  const hostPermissionJustificationHash = await hostSection.count()
-    ? sha256(await hostSection.locator('textarea').first().inputValue())
-    : null;
-  const remote = await remoteCodeSection(page);
-  const remoteUses = remote ? await remote.locator('input[type="radio"]').nth(1).isChecked() : false;
-  const remoteTextarea = remote?.locator('textarea');
-  const remoteJustification = remoteTextarea && await remoteTextarea.count() ? await remoteTextarea.first().inputValue() : '';
-  const collectedData: string[] = [];
-  for (const [key, label] of Object.entries(dataLabels)) {
-    if (await page.getByRole('checkbox', { name: label, exact: true }).isChecked()) collectedData.push(key);
-  }
-  const certifications = {} as DashboardState['privacy']['certifications'];
-  for (const [key, label] of Object.entries(certificationLabels) as Array<[keyof typeof certificationLabels, string]>) {
-    certifications[key] = await page.getByRole('checkbox', { name: label, exact: true }).isChecked();
-  }
-  const policy = await (await section(page, 'Privacy policy URL')).locator('input[type="text"]').inputValue();
-  return {
-    singlePurposeHash: sha256(await sectionTextArea(page, 'Single purpose description')),
+  const [
+    singlePurpose,
     permissionJustificationHashes,
     hostPermissionJustificationHash,
-    remoteCode: { uses: remoteUses, justificationHash: remoteJustification ? sha256(remoteJustification) : null },
-    collectedData: collectedData.sort(),
+    remoteCode,
+    collectedData,
+    certifications,
+    policy,
+  ] = await Promise.all([
+    sectionTextArea(page, 'Single purpose description'),
+    readPermissionJustifications(page),
+    hostSection.count().then(async count => count ? sha256(await hostSection.locator('textarea').first().inputValue()) : null),
+    remoteCodeSection(page).then(async remote => {
+      if (!remote) return { uses: false, justificationHash: null };
+      const remoteTextarea = remote.locator('textarea');
+      const [uses, justification] = await Promise.all([
+        remote.locator('input[type="radio"]').nth(1).isChecked(),
+        remoteTextarea.count().then(count => count ? remoteTextarea.first().inputValue() : ''),
+      ]);
+      return { uses, justificationHash: justification ? sha256(justification) : null };
+    }),
+    Promise.all(Object.entries(dataLabels).map(async ([key, label]) =>
+      await page.getByRole('checkbox', { name: label, exact: true }).isChecked() ? key : null))
+      .then(keys => keys.filter((key): key is string => key !== null).sort()),
+    Promise.all((Object.entries(certificationLabels) as Array<[keyof typeof certificationLabels, string]>).map(async ([key, label]) =>
+      [key, await page.getByRole('checkbox', { name: label, exact: true }).isChecked()] as const))
+      .then(entries => Object.fromEntries(entries) as DashboardState['privacy']['certifications']),
+    section(page, 'Privacy policy URL').then(s => s.locator('input[type="text"]').inputValue()),
+  ]);
+  return {
+    singlePurposeHash: sha256(singlePurpose),
+    permissionJustificationHashes,
+    hostPermissionJustificationHash,
+    remoteCode,
+    collectedData,
     certifications,
     policyUrlHash: sha256(policy),
   };
@@ -414,9 +403,8 @@ async function pendingReview(page: Page): Promise<boolean> {
 
 // In review, the Dashboard disables every listing and privacy text control.
 async function fieldsDisabled(page: Page): Promise<boolean> {
-  const fields = page.locator('textarea, input[type="text"]').filter({ visible: true });
-  const disabled: boolean[] = [];
-  for (let index = 0; index < await fields.count(); index += 1) disabled.push(await fields.nth(index).isDisabled());
+  const disabled = await page.locator('textarea, input[type="text"]').filter({ visible: true })
+    .evaluateAll(elements => elements.map(element => element.matches(':disabled')));
   return fieldsLocked(disabled);
 }
 
@@ -426,11 +414,12 @@ export async function readDashboardState(page: Page, workspace: LoadedWorkspace)
   const listing = await readListing(page, workspace.config.target.itemId, workspace.config.target.language);
   const listingFieldsDisabled = await fieldsDisabled(page);
   const privacy = await readPrivacy(page, workspace.config.target.itemId);
+  const [isPendingReview, privacyFieldsDisabled] = await Promise.all([pendingReview(page), fieldsDisabled(page)]);
   const editLock: EditLock = {
     ...UNLOCKED,
-    pendingReview: await pendingReview(page),
+    pendingReview: isPendingReview,
     listingFieldsDisabled,
-    privacyFieldsDisabled: await fieldsDisabled(page),
+    privacyFieldsDisabled,
   };
   return { itemId: workspace.config.target.itemId, packageVersion, listing, privacy, editLock };
 }
