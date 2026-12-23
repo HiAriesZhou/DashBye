@@ -119,10 +119,6 @@ node dist/src/cli.js -h
 
 Chrome Web Store：保存草稿并回读核对。Edge：通过 Edge Add-ons API 把扩展包上传到产品的草稿提交；商店信息和发布仍在 Partner Center 完成（见 [Microsoft Edge Add-ons](store-schema.md#microsoft-edge-add-ons)）。Firefox 附加组件（AMO）没有草稿：在 AMO 审核通过这个版本之前，`sync-draft` 只上传扩展包供 AMO 验证；审核通过后，它会更新 AMO API 允许修改的商店字段（见 [Firefox Add-ons](store-schema.md#firefox-add-ons)）。
 
-## 一次完成发布
-
-日常发版只需运行 `dashbye release`。它会校验、为每个商店生成计划并预览文字变化，询问一次是否保存草稿；如果有新的 Firefox 版本，再单独询问一次是否提交（默认否，因为提交后无法撤回）。执行后会回读核对，并列出还需要你在商店后台完成的步骤。不在终端里运行时，它只输出计划和 `--approve-plan` / `--approve-submit` 两个审批哈希，不写入任何内容。`validate`、`plan`、`sync-draft` 和 `submit` 可以把同样的步骤拆开执行。
-
 ## 提交 Firefox 版本
 
 AMO 没有草稿：创建 listed 版本就会进入审核队列，并且无法撤回。只有 `dashbye release`（新的 Firefox 版本）和 `dashbye submit` 会这样做。计划绑定了扩展包、源码包（`targets.firefox.source`）、版本说明（`store/releases/<版本>.notes.md`）、给审核员的说明（`stores.firefox.reviewerNotes`）以及 AMO 当前状态；AMO 已有这个版本、版本不够新、缺少版本说明或没有 AMO API 密钥时，计划会被拦下。提交后会读回核对；如果版本已经创建但后续步骤失败，结果为 `submitted_incomplete`，不会重试，请到 AMO 开发者中心补全，不要再次提交。AMO 审核通过后，再运行一次 `dashbye release` 即可同步商店信息。
@@ -145,27 +141,9 @@ DashBye 会在 Chrome 的标准安装位置查找。如果你装在别处，把 
 
 DashBye 为配置的条目建立一个工作标签页，并在后续命令中复用它，保留已有编辑页及其未保存内容。工作页标记会在同源导航和刷新后保留；跨域登录清除标记后，DashBye 可能建立一个替代工作页。等待登录期间，重复运行命令不会继续开新标签页。DashBye 不会自动登录、读取 Profile 数据或导出 Cookie。不支持无头模式的 Chrome，请使用可见的专用 Chrome。
 
-## 文件保存位置
+### 代理
 
-计划、读取结果和 Chrome Profile 都保存在系统为当前用户准备的应用目录里，不会进入任何仓库：
-
-| 系统 | 目录 |
-| --- | --- |
-| macOS | `~/Library/Application Support/DashBye` |
-| Windows | `%LOCALAPPDATA%\DashBye` |
-| Linux 等 | `$XDG_STATE_HOME/dashbye`（默认 `~/.local/state/dashbye`） |
-
-Chrome Profile 在 `chrome-profile/` 下；每个项目最近一次的 `plan.json`、`plan` 读到的 Chrome 草稿状态 `inspect.json` 在 `projects/<hash>/` 下，目录名是配置文件路径的哈希。需要另存一份时，用 `--output` 指定位置。
-
-## 配置与后续版本
-
-通常每个扩展只初始化一次。后续命令自动查找最近的 `dashbye.config.yml`，显式 CLI 参数优先。YAML 路径相对于其配置文件或资源目录解析，CLI 路径相对于当前工作目录解析。
-
-真实条目的截图和其他诊断文件请放在仓库之外；DashBye 自己的计划、读取结果和 Chrome Profile 本来就不在仓库里。Chrome 的版本 lock 保存在配置的资源目录中。
-
-每次更新：重新构建扩展、更新资源，然后运行 `dashbye release`。在 `dashbye.config.yml` 里把安装包写成带 `{version}` 的文件名，就不用每次改配置。
-
-**Save draft** 没有返回完成状态时，DashBye 会读回草稿，只重试一次剩余的改动，前提是这些改动全部在已批准的计划内；否则会停下，请你重新生成计划。
+有没有代理都能使用。DashBye 连接专用 Chrome 走的是本机回环地址，因此即使设置了 `HTTP_PROXY` / `HTTPS_PROXY` 也始终直连；Chrome 自己按系统代理设置访问商店后台。访问商店 API（AMO、Edge）时：设置了 `HTTPS_PROXY` / `HTTP_PROXY` 就走代理，代理连不上时自动改为直连；没有代理或域名在 `NO_PROXY` 里时直连。写操作（上传包、提交版本、修改商店信息）只有在确定没有发到商店时才会改为直连重发；如果请求已经发出后连接才断开，DashBye 会报告失败，不会重复发送。重试前请先重新运行 `dashbye plan`。仅支持 HTTP(S) 代理，不使用 SOCKS 代理。
 
 ### 用 ego-browser 代替 Chrome（实验性，只读）
 
@@ -189,9 +167,27 @@ DASHBYE_BROWSER=ego dashbye plan --remote    # 读取草稿并输出计划
 | `DASHBYE_EGO_SPACE` | `dashbye-` 加条目 ID 前 8 位 | 任务空间名称 |
 | `DASHBYE_EGO_BIN` | `ego-browser` | `ego-browser` 命令的路径 |
 
-### 代理
+## 文件保存位置
 
-有没有代理都能使用。DashBye 连接专用 Chrome 走的是本机回环地址，因此即使设置了 `HTTP_PROXY` / `HTTPS_PROXY` 也始终直连；Chrome 自己按系统代理设置访问商店后台。访问商店 API（AMO、Edge）时：设置了 `HTTPS_PROXY` / `HTTP_PROXY` 就走代理，代理连不上时自动改为直连；没有代理或域名在 `NO_PROXY` 里时直连。写操作（上传包、提交版本、修改商店信息）只有在确定没有发到商店时才会改为直连重发；如果请求已经发出后连接才断开，DashBye 会报告失败，不会重复发送。重试前请先重新运行 `dashbye plan`。仅支持 HTTP(S) 代理，不使用 SOCKS 代理。
+计划、读取结果和 Chrome Profile 都保存在系统为当前用户准备的应用目录里，不会进入任何仓库：
+
+| 系统 | 目录 |
+| --- | --- |
+| macOS | `~/Library/Application Support/DashBye` |
+| Windows | `%LOCALAPPDATA%\DashBye` |
+| Linux 等 | `$XDG_STATE_HOME/dashbye`（默认 `~/.local/state/dashbye`） |
+
+Chrome Profile 在 `chrome-profile/` 下；每个项目最近一次的 `plan.json`、`plan` 读到的 Chrome 草稿状态 `inspect.json` 在 `projects/<hash>/` 下，目录名是配置文件路径的哈希。需要另存一份时，用 `--output` 指定位置。
+
+## 配置与后续版本
+
+通常每个扩展只初始化一次。后续命令自动查找最近的 `dashbye.config.yml`，显式 CLI 参数优先。YAML 路径相对于其配置文件或资源目录解析，CLI 路径相对于当前工作目录解析。
+
+真实条目的截图和其他诊断文件请放在仓库之外；DashBye 自己的计划、读取结果和 Chrome Profile 本来就不在仓库里。Chrome 的版本 lock 保存在配置的资源目录中。
+
+每次更新：重新构建扩展、更新资源，然后运行 `dashbye release`。它会校验、为每个商店生成计划并预览文字变化，询问一次是否保存草稿；如果有新的 Firefox 版本，再单独询问一次是否提交（默认否，因为提交后无法撤回）。执行后会回读核对，并列出还需要你在商店后台完成的步骤。不在终端里运行时，它只输出计划和 `--approve-plan` / `--approve-submit` 两个审批哈希，不写入任何内容。`validate`、`plan`、`sync-draft` 和 `submit` 可以把同样的步骤拆开执行。在 `dashbye.config.yml` 里把安装包写成带 `{version}` 的文件名，就不用每次改配置。
+
+**Save draft** 没有返回完成状态时，DashBye 会读回草稿，只重试一次剩余的改动，前提是这些改动全部在已批准的计划内；否则会停下，请你重新生成计划。
 
 ### 在另一块屏幕上运行（可选）
 

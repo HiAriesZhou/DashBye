@@ -11,6 +11,7 @@ const en = {
   meta: {
     title: 'DashBye: less dashboard, more shipping',
     description: 'A local CLI that keeps a browser extension’s store package, listing copy, images, and privacy declarations in its repository, compares them with the Chrome Web Store draft (and, if you add them, Firefox Add-ons and Edge Add-ons), and writes nothing until you approve the exact plan.',
+    ogImageAlt: 'DashBye: less dashboard, more shipping — local CLI for browser extension releases',
     docsTitle: 'Usage guide · DashBye',
     docsDescription: 'Install DashBye, set it up with a coding agent, and run store releases for Chrome Web Store, with Firefox Add-ons and Edge Add-ons as optional stores.',
   },
@@ -21,10 +22,11 @@ const en = {
     facts: { node: 'Node.js 22+', license: 'MIT', privacy: 'No account, server, or telemetry' },
     mascotAlt: 'The DashBye gecko waving goodbye from the top of a dashboard',
   },
-  copy: { label: 'Copy', done: 'Copied', failed: 'Copy failed. Select the text instead.', failedShort: 'Select to copy' },
+  copy: { label: 'Copy', installLabel: 'Copy install command', promptLabel: 'Copy agent prompt', done: 'Copied', failed: 'Copy failed. Select the text instead.', failedShort: 'Select to copy' },
   release: {
     eyebrow: 'dashbye release',
     title: 'One plan. One yes. Then a read-back.',
+    terminalLabel: 'Example output of dashbye release',
     notes: [
       { term: 'Readable, not revealing', text: 'Saved plans and JSON output hold versions, counts, and which fields change, never field contents. Text changes are previewed only in your terminal.' },
       { term: 'Destructive changes are marked', text: 'A replaced image or a removed screenshot is flagged in the plan, before you answer the one question.' },
@@ -101,6 +103,7 @@ const zh: Copy = {
   meta: {
     title: 'DashBye：少填表，多发版',
     description: '本地运行的 CLI：把浏览器扩展的扩展包、商店文案、图片和隐私声明放进扩展仓库，与 Chrome Web Store 的草稿逐项比对（如果你添加了 Firefox 附加组件商店或 Edge 加载项商店，也一并比对），你批准具体计划之前不写入任何内容。',
+    ogImageAlt: 'DashBye：少填表，多发版——本地浏览器扩展商店发布工具',
     docsTitle: '使用指南 · DashBye',
     docsDescription: '安装 DashBye，交给编码 Agent 配置，并在 Chrome Web Store 完成发布；Firefox 附加组件商店和 Edge 加载项商店可选。',
   },
@@ -111,10 +114,11 @@ const zh: Copy = {
     facts: { node: 'Node.js 22+', license: 'MIT', privacy: '无需账号，没有服务器，不收集遥测' },
     mascotAlt: 'DashBye 的壁虎站在 dashboard 上挥手告别',
   },
-  copy: { label: '复制', done: '已复制', failed: '复制失败，请手动选择文本。', failedShort: '请手动复制' },
+  copy: { label: '复制', installLabel: '复制安装命令', promptLabel: '复制 Agent 提示词', done: '已复制', failed: '复制失败，请手动选择文本。', failedShort: '请手动复制' },
   release: {
     eyebrow: 'dashbye release',
     title: '一份计划，一次确认，写完回读。',
+    terminalLabel: 'dashbye release 命令输出示例',
     notes: [
       { term: '看得懂，不泄露', text: '保存的计划和 JSON 输出只记录版本号、数量和要改哪些字段，不含字段内容。文案改动只在你的终端里预览。' },
       { term: '破坏性改动单独标出', text: '替换图片、删除截图会在计划里单独标出，你回答那一个问题之前就能看到。' },

@@ -30,8 +30,11 @@ const canonical = new URL(Astro.url.pathname, site).href;
 const alternateUrl = new URL(alternate, site).href;
 const [favicon, social] = await Promise.all([
   getImage({ src: icon, width: 64, height: 64, format: 'png' }),
-  getImage({ src: launch, width: 1200, format: 'png' }),
+  getImage({ src: launch, width: 1200, format: 'jpeg', quality: 85 }),
 ]);
+const ogLocale = lang === 'en' ? 'en_US' : 'zh_CN';
+const ogAlternateLocale = lang === 'en' ? 'zh_CN' : 'en_US';
+const socialUrl = new URL(social.src, site).href;
 ---
 <!doctype html>
 <html lang={t.htmlLang}>
@@ -52,16 +55,21 @@ const [favicon, social] = await Promise.all([
     <meta name="theme-color" content="#0f1a24" media="(prefers-color-scheme: dark)" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="DashBye" />
+    <meta property="og:locale" content={ogLocale} />
+    {!noindex && <meta property="og:locale:alternate" content={ogAlternateLocale} />}
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <meta property="og:url" content={canonical} />
-    <meta property="og:image" content={new URL(social.src, site).href} />
+    {!noindex && <meta property="og:url" content={canonical} />}
+    <meta property="og:image" content={socialUrl} />
+    {social.attributes.width && <meta property="og:image:width" content={String(social.attributes.width)} />}
+    {social.attributes.height && <meta property="og:image:height" content={String(social.attributes.height)} />}
+    <meta property="og:image:alt" content={t.meta.ogImageAlt} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:creator" content="@AriesZhou" />
     {!noindex && softwareApplication && <script type="application/ld+json" set:html={serializeSoftwareApplication({
       description,
       url: canonical,
-      image: new URL(social.src, site).href,
+      image: socialUrl,
       author: links.author,
       repository: links.github,
     })} />}
