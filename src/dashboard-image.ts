@@ -5,14 +5,12 @@ import type { Locator } from 'playwright-core';
 // of those renditions drifted up to 0.032 from unchanged sources, above the 0.025
 // redesign tolerance. The same service returns the stored upload for `=s0`, which
 // compared pixel-identical, so DashBye fingerprints that instead of the preview.
-const imageServiceHost = /^lh\d+\.googleusercontent\.com$/;
-const sizeOptions = /=[\w-]*$/;
 const maximumImageBytes = 16 * 1024 * 1024;
 const fetchTimeout = 30_000;
 
 // Returns the URL of the stored original, or null for a source DashBye does not
 // recognise. blob: and data: sources are local upload previews and already hold the
-// uploaded bytes.
+// uploaded bytes. Self-contained so ego-dashboard.ts can serialize it directly.
 export function originalImageSource(source: string): string | null {
   let url: URL;
   try {
@@ -21,8 +19,8 @@ export function originalImageSource(source: string): string | null {
     return null;
   }
   if (url.protocol === 'blob:' || (url.protocol === 'data:' && /^image\//.test(url.pathname))) return source;
-  if (url.protocol !== 'https:' || !imageServiceHost.test(url.hostname) || url.search || url.hash) return null;
-  url.pathname = `${url.pathname.replace(sizeOptions, '')}=s0`;
+  if (url.protocol !== 'https:' || !/^lh\d+\.googleusercontent\.com$/.test(url.hostname) || url.search || url.hash) return null;
+  url.pathname = `${url.pathname.replace(/=[\w-]*$/, '')}=s0`;
   return url.toString();
 }
 

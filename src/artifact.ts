@@ -82,7 +82,7 @@ async function readArtifact(inputPath: string): Promise<{ path: string; kind: Ar
   if (archive(path)) {
     let entries: Record<string, Uint8Array>;
     try {
-      entries = unzipSync(bytes);
+      entries = unzipSync(bytes, { filter: file => file.name === 'manifest.json' });
     } catch {
       throw new Error(`artifact ZIP is invalid: ${basename(path)}`);
     }

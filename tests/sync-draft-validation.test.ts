@@ -6,12 +6,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { strToU8, zipSync } from 'fflate';
-import sharp from 'sharp';
 import YAML from 'yaml';
 import { UNLOCKED } from '../src/edit-lock.js';
 import { combinePlans } from '../src/multi-plan.js';
 import { createDesiredState, createReconciliationPlan } from '../src/reconcile.js';
 import { loadWorkspace } from '../src/workspace.js';
+import { solidPng } from './helpers/test-image.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
@@ -21,7 +21,7 @@ async function project(version: string): Promise<{ root: string; configPath: str
   const files: Record<string, string | Uint8Array> = {
     'dist/x.zip': zipSync({ 'manifest.json': strToU8(JSON.stringify({ manifest_version: 3, name: 'X', version, description: 'X' })) }),
     'store/listing/en.txt': 'Description\n',
-    'store/assets/icon.png': await sharp({ create: { width: 128, height: 128, channels: 3, background: '#336699' } }).png().toBuffer(),
+    'store/assets/icon.png': solidPng(128, 128, '#336699'),
     'store/release.yml': YAML.stringify({
       schema: 'dashbye/release/v1',
       listing: {

@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import sharp from 'sharp';
 import { browserMode, egoConfig, egoSpaceName } from '../src/browser.js';
 import { LoginRequiredError } from '../src/dashboard-v2.js';
 import { EGO_PROFILE_HELPER, EGO_RESULT_MARKER, egoDoctor, egoOpenForLogin, parseEgoOutput, resolveEgoProfile, sanitizeEgoError } from '../src/ego.js';
@@ -8,6 +7,7 @@ import { buildEgoReadScript, EgoLoginRequiredError, finalizeEgoDashboardState } 
 import { readRemoteCode, readSelectedCombo } from '../src/dashboard-dom.js';
 import { runInNewContext } from 'node:vm';
 import { detailHash, visualHash } from '../src/image-fingerprint.js';
+import { solidPng } from './helpers/test-image.js';
 
 const itemId = 'a'.repeat(32);
 
@@ -85,9 +85,7 @@ test('reads Remote code when present, defaults to unused when omitted, and rejec
 });
 
 async function pngBase64(width: number, height: number, color: { r: number; g: number; b: number }): Promise<{ buffer: Buffer; base64: string }> {
-  const buffer = await sharp({
-    create: { width, height, channels: 4, background: { ...color, alpha: 1 } },
-  }).png().toBuffer();
+  const buffer = solidPng(width, height, { ...color, a: 255 });
   return { buffer, base64: buffer.toString('base64') };
 }
 

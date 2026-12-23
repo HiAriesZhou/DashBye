@@ -1,5 +1,3 @@
-import { fetch as undiciFetch, ProxyAgent } from 'undici';
-
 type Env = Record<string, string | undefined>;
 
 const LOOPBACK = ['127.0.0.1', 'localhost', '::1'];
@@ -30,8 +28,18 @@ function bypassed(url: string, env: Env): boolean {
 }
 
 const viaUndiciProxy = (proxy: string): typeof fetch => {
-  const dispatcher = new ProxyAgent(proxy);
-  return ((input: string | URL | Request, init?: RequestInit) => undiciFetch(input as never, { ...init, dispatcher } as never)) as unknown as typeof fetch;
+  type UndiciClient = { fetch: typeof import('undici').fetch; dispatcher: InstanceType<typeof import('undici').ProxyAgent> };
+  let clientPromise: Promise<UndiciClient> | null = null;
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    clientPromise ??= import('undici')
+      .then(({ fetch: undiciFetch, ProxyAgent }) => ({ fetch: undiciFetch, dispatcher: new ProxyAgent(proxy) }))
+      .catch(error => {
+        clientPromise = null;
+        throw error;
+      });
+    const { fetch: undiciFetch, dispatcher } = await clientPromise;
+    return undiciFetch(input as never, { ...init, dispatcher } as never);
+  }) as unknown as typeof fetch;
 };
 
 // Failures before any request byte reaches the store: the proxy could not be connected

@@ -9,8 +9,10 @@ DashBye separates local intent, remote observation, and approved writes.
    protocol that returns one missing input or a complete configuration preview.
 2. `workspace.ts` discovers `dashbye.config.yml`, resolves project-controlled paths
    (`versioned-path.ts` resolves `{version}` in file names to the newest match),
-   loads `store/release.yml`, validates image constraints, and checks privacy
-   declarations against the actual extension manifest.
+   loads `store/release.yml`, validates PNG/JPEG image constraints in pure JS
+   (`image-meta.ts`), and checks privacy declarations against the actual extension
+   manifest. `image-fingerprint.ts` decodes images via `image-decode.ts` to compare
+   store assets without native image binaries.
 3. `artifact.ts` reads a ZIP, build directory, or manifest and normalizes version,
    permissions, optional permissions, host scopes, and content-script matches.
 4. `release-lock.ts` records Chrome artifact and resource fingerprints after a
@@ -41,7 +43,9 @@ DashBye separates local intent, remote observation, and approved writes.
    from `credentials.ts`; `net.ts` sends store API requests through
    `HTTP(S)_PROXY` when set and keeps loopback CDP off the proxy.
    `multi-plan.ts` combines the store plans under one approval hash.
-8. `cli.ts` refuses a blocked plan before opening Chrome, and refuses to write when
+8. `cli.ts` handles fast-path flags and lazy-loads `cli-commands.ts` on demand;
+   `playwright.ts` loads the optional `playwright-core` dependency only for
+   dedicated-Chrome CDP paths. `cli-commands.ts` refuses a blocked plan before opening Chrome, and refuses to write when
    a fresh read finds the draft locked. `release` and `sync-draft` share one
    execution path: it revalidates the approved plan against a fresh remote read
    immediately before writing. After **Save draft**, it rereads all supported state,

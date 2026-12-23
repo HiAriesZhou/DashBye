@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Page } from 'playwright-core';
 import { strToU8, zipSync } from 'fflate';
-import sharp from 'sharp';
 import YAML from 'yaml';
 import { applyReconciliationPlan } from '../src/dashboard-v2.js';
 import { prepareApprovedUploads } from '../src/approved-uploads.js';
@@ -13,6 +12,7 @@ import { sha256 } from '../src/hash.js';
 import { UNLOCKED } from '../src/edit-lock.js';
 import { createDesiredState, createReconciliationPlan } from '../src/reconcile.js';
 import { loadWorkspace } from '../src/workspace.js';
+import { solidPng } from './helpers/test-image.js';
 
 const zip = (code: string) => zipSync({
   'manifest.json': strToU8(JSON.stringify({ manifest_version: 3, name: 'Fixture', version: '1.2.0', description: 'Fixture' })),
@@ -24,7 +24,7 @@ async function fixture() {
   const files: Record<string, string | Uint8Array> = {
     'release.zip': zip('approved'),
     'store/description.txt': 'Approved description',
-    'store/icon.png': await sharp({ create: { width: 128, height: 128, channels: 3, background: '#336699' } }).png().toBuffer(),
+    'store/icon.png': solidPng(128, 128, '#336699'),
     'store/release.yml': YAML.stringify({
       schema: 'dashbye/release/v1',
       listing: { defaultLanguage: 'English', category: 'Tools', locales: { English: { description: 'description.txt', screenshots: [] } }, assets: { icon: 'icon.png' }, matureContent: false },
@@ -47,7 +47,7 @@ for (const changed of ['package', 'artwork', 'description'] as const) {
   test(`Chrome rejects ${changed} drift after preparation before touching the Dashboard`, async () => {
     const { root, workspace, desired, plan } = await fixture();
     if (changed === 'package') await writeFile(join(root, 'release.zip'), zip('unapproved rebuild with the same version'));
-    if (changed === 'artwork') await writeFile(join(root, 'store/icon.png'), await sharp({ create: { width: 128, height: 128, channels: 3, background: '#993333' } }).png().toBuffer());
+    if (changed === 'artwork') await writeFile(join(root, 'store/icon.png'), solidPng(128, 128, '#993333'));
     if (changed === 'description') await writeFile(join(root, 'store/description.txt'), 'Changed after approval');
     let touched = false;
     const page = new Proxy({}, { get() { touched = true; throw new Error('Dashboard reached before input validation'); } }) as Page;

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { egoConfig, egoSpaceName, type EgoConfig } from './browser.js';
+import { isDashboardUrl, isExactItemEditUrl } from './dashboard-dom.js';
 import { publicErrorMessage } from './security.js';
 
 export const EGO_RESULT_MARKER = '__DASHBYE_EGO_RESULT__:';
@@ -184,23 +185,8 @@ function resolveProfile(list, requested) {
 function findDedicatedSpace(spaces, spaceName, profileId) {
   return (spaces || []).find(s => s.name === spaceName && (!profileId || !s.profileId || s.profileId === profileId)) || null;
 }
-function isDashUrl(value) {
-  try {
-    const url = new URL(value);
-    return (url.hostname === 'chrome.google.com' || url.hostname === 'chromewebstore.google.com')
-      && url.pathname.split('/').includes('devconsole');
-  } catch { return false; }
-}
-function isExactEdit(value, itemId) {
-  if (!itemId) return false;
-  try {
-    const url = new URL(value);
-    const seg = url.pathname.split('/').filter(Boolean);
-    const idx = seg.indexOf(itemId);
-    return (url.hostname === 'chrome.google.com' || url.hostname === 'chromewebstore.google.com')
-      && idx >= 0 && seg[idx + 1] === 'edit';
-  } catch { return false; }
-}
+const isDashUrl = ${isDashboardUrl.toString()};
+const isExactEdit = ${isExactItemEditUrl.toString()};
 `;
 
 export async function egoDoctor(options: { itemId?: string | undefined; config?: EgoConfig; runner?: EgoRunner } = {}): Promise<EgoDoctorResult> {

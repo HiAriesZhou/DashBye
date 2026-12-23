@@ -1,9 +1,9 @@
 import { access, readFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import sharp from 'sharp';
 import YAML from 'yaml';
 import { loadArtifact, type ArtifactFacts } from './artifact.js';
-import { fileHash, objectHash } from './hash.js';
+import { objectHash, sha256 } from './hash.js';
+import { readImageMeta } from './image-meta.js';
 import { boolean, nullableText, pathFrom, record, stringList, text } from './parse.js';
 import { closestCollectedDataCategory, isCollectedDataCategory } from './privacy-categories.js';
 import { loadProject } from './project.js';
@@ -96,14 +96,16 @@ export type ValidationIssue = {
   message: string;
 };
 
-async function validateImage(path: string, kind: 'icon' | 'screenshot' | 'smallPromo' | 'marqueePromo'): Promise<void> {
+async function validateAndHashImage(path: string, kind: 'icon' | 'screenshot' | 'smallPromo' | 'marqueePromo'): Promise<string> {
+  let bytes: Buffer;
   let metadata;
   try {
-    metadata = await sharp(await readFile(path)).metadata();
+    bytes = await readFile(path);
+    metadata = readImageMeta(bytes);
   } catch {
     throw new Error(`cannot read ${kind} image: ${basename(path)}`);
   }
-  if (!['png', 'jpeg'].includes(metadata.format ?? '')) throw new Error(`${kind} must be PNG or JPEG: ${basename(path)}`);
+  if (metadata.format !== 'png' && metadata.format !== 'jpeg') throw new Error(`${kind} must be PNG or JPEG: ${basename(path)}`);
   const dimensions = kind === 'icon' ? [[128, 128]]
     : kind === 'smallPromo' ? [[440, 280]]
     : kind === 'marqueePromo' ? [[1400, 560]]
@@ -114,6 +116,7 @@ async function validateImage(path: string, kind: 'icon' | 'screenshot' | 'smallP
   if (kind === 'screenshot' && metadata.format === 'png' && metadata.hasAlpha) {
     throw new Error(`screenshots must not contain alpha: ${basename(path)}`);
   }
+  return sha256(bytes);
 }
 
 export async function discoverConfig(start = process.cwd()): Promise<string | null> {
@@ -178,39 +181,76 @@ export async function loadRelease(resources: string): Promise<ResolvedRelease> {
   const assetsRaw = record(listingRaw.assets, 'listing.assets');
   const resourceHashes: Record<string, string> = {};
   const locales: Record<string, ResolvedLocale> = {};
-  for (const [language, localeValue] of Object.entries(localesRaw)) {
+  const localeEntries = Object.entries(localesRaw).map(([language, localeValue]) => {
     const locale = record(localeValue, `listing.locales.${language}`);
     const descriptionPath = pathFrom(resources, text(locale.description, `listing.locales.${language}.description`));
-    const descriptionText = (await readFile(descriptionPath, 'utf8').catch(() => {
-      throw new Error(`cannot read description: ${basename(descriptionPath)}`);
-    })).replace(/\r\n/g, '\n').replace(/\n+$/, '');
-    if (!descriptionText.trim() || descriptionText.length > 16_000) throw new Error(`description for ${language} must contain 1–16,000 characters`);
     const screenshots = stringList(locale.screenshots, `listing.locales.${language}.screenshots`).map(item => pathFrom(resources, item));
     if (screenshots.length > 5) throw new Error(`listing.locales.${language}.screenshots may contain at most five files`);
-    locales[language] = {
+    return {
+      language,
       descriptionPath,
-      descriptionText,
       screenshots,
       promoVideoUrl: nullableText(locale.promoVideoUrl, `listing.locales.${language}.promoVideoUrl`),
     };
-    for (const file of screenshots) await validateImage(file, 'screenshot');
-    for (const file of [descriptionPath, ...screenshots]) resourceHashes[file] = await fileHash(file);
-  }
-  const asset = async (key: string, required: boolean): Promise<string | null> => {
+  });
+  const resolveAssetPath = (key: 'icon' | 'smallPromo' | 'marqueePromo', required: boolean): string | null => {
     const value = nullableText(assetsRaw[key], `listing.assets.${key}`);
     if (!value) {
       if (required) throw new Error(`listing.assets.${key} is required`);
       return null;
     }
-    const file = pathFrom(resources, value);
-    await validateImage(file, key as 'icon' | 'smallPromo' | 'marqueePromo');
-    resourceHashes[file] = await fileHash(file);
-    return file;
+    return pathFrom(resources, value);
   };
+  const iconPath = resolveAssetPath('icon', true)!;
+  const smallPromoPath = resolveAssetPath('smallPromo', false);
+  const marqueePromoPath = resolveAssetPath('marqueePromo', false);
   const globalScreenshots = stringList(listingRaw.globalScreenshots, 'listing.globalScreenshots').map(item => pathFrom(resources, item));
   if (globalScreenshots.length > 5) throw new Error('listing.globalScreenshots may contain at most five files');
-  for (const file of globalScreenshots) await validateImage(file, 'screenshot');
-  for (const file of globalScreenshots) resourceHashes[file] = await fileHash(file);
+
+  const [resolvedLocales, iconHash, smallPromoHash, marqueePromoHash, globalScreenshotHashes] = await Promise.all([
+    Promise.all(localeEntries.map(async entry => {
+      const [descriptionBytes, screenshotHashes] = await Promise.all([
+        readFile(entry.descriptionPath).catch(() => {
+          throw new Error(`cannot read description: ${basename(entry.descriptionPath)}`);
+        }),
+        Promise.all(entry.screenshots.map(file => validateAndHashImage(file, 'screenshot'))),
+      ]);
+      const descriptionText = descriptionBytes.toString('utf8').replace(/\r\n/g, '\n').replace(/\n+$/, '');
+      if (!descriptionText.trim() || descriptionText.length > 16_000) {
+        throw new Error(`description for ${entry.language} must contain 1–16,000 characters`);
+      }
+      return {
+        ...entry,
+        descriptionText,
+        descriptionHash: sha256(descriptionBytes),
+        screenshotHashes,
+      };
+    })),
+    validateAndHashImage(iconPath, 'icon'),
+    smallPromoPath ? validateAndHashImage(smallPromoPath, 'smallPromo') : Promise.resolve(null),
+    marqueePromoPath ? validateAndHashImage(marqueePromoPath, 'marqueePromo') : Promise.resolve(null),
+    Promise.all(globalScreenshots.map(file => validateAndHashImage(file, 'screenshot'))),
+  ]);
+
+  for (const entry of resolvedLocales) {
+    locales[entry.language] = {
+      descriptionPath: entry.descriptionPath,
+      descriptionText: entry.descriptionText,
+      screenshots: entry.screenshots,
+      promoVideoUrl: entry.promoVideoUrl,
+    };
+    resourceHashes[entry.descriptionPath] = entry.descriptionHash;
+    entry.screenshots.forEach((file, index) => {
+      resourceHashes[file] = entry.screenshotHashes[index]!;
+    });
+  }
+  resourceHashes[iconPath] = iconHash;
+  if (smallPromoPath && smallPromoHash) resourceHashes[smallPromoPath] = smallPromoHash;
+  if (marqueePromoPath && marqueePromoHash) resourceHashes[marqueePromoPath] = marqueePromoHash;
+  globalScreenshots.forEach((file, index) => {
+    resourceHashes[file] = globalScreenshotHashes[index]!;
+  });
+
   const release: ResolvedRelease = {
     schema: 'dashbye/release/v1',
     path,
@@ -219,9 +259,9 @@ export async function loadRelease(resources: string): Promise<ResolvedRelease> {
       category: text(listingRaw.category, 'listing.category'),
       locales,
       assets: {
-        icon: (await asset('icon', true))!,
-        smallPromo: await asset('smallPromo', false),
-        marqueePromo: await asset('marqueePromo', false),
+        icon: iconPath,
+        smallPromo: smallPromoPath,
+        marqueePromo: marqueePromoPath,
       },
       globalScreenshots,
       globalPromoVideoUrl: nullableText(listingRaw.globalPromoVideoUrl, 'listing.globalPromoVideoUrl'),
