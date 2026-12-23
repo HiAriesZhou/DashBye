@@ -35,6 +35,12 @@ test('reads JPEG metadata and identifies non-PNG/JPEG formats as other', () => {
   assert.equal(readImageMeta(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')).format, 'other');
   assert.throws(() => readImageMeta(Buffer.from('not an image at all')), /unsupported or invalid image data/);
   assert.throws(() => readImageMeta(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), /truncated/);
+
+  // Rejects unsupported JPEG SOF3 lossless and 12-bit precision consistently with decodeJpeg.
+  const sof3 = Buffer.from([0xff, 0xd8, 0xff, 0xc3, 0x00, 0x0b, 0x08, 0x00, 0x10, 0x00, 0x10, 0x01, 0x01, 0x11, 0x00, 0xff, 0xd9]);
+  assert.throws(() => readImageMeta(sof3), /missing frame header/);
+  const sof0_12bit = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x0c, 0x00, 0x10, 0x00, 0x10, 0x01, 0x01, 0x11, 0x00, 0xff, 0xd9]);
+  assert.throws(() => readImageMeta(sof0_12bit), /unsupported sample precision/);
 });
 
 test('decodes RGB, RGBA (flattened on white), indexed+tRNS, grayscale, 16-bit, Adam7 PNG and JPEG', async () => {
@@ -84,4 +90,54 @@ test('decodes RGB, RGBA (flattened on white), indexed+tRNS, grayscale, 16-bit, A
   assert.ok(Math.abs(decodedJpg.rgb[0]! - 51) <= 3);
   assert.ok(Math.abs(decodedJpg.rgb[1]! - 102) <= 3);
   assert.ok(Math.abs(decodedJpg.rgb[2]! - 153) <= 3);
+});
+
+test('rejects invalid PNG colorType and bitDepth combinations before decompression', async () => {
+  // Paired valid grayscale+alpha case (colorType=4, bitDepth=8)
+  const validGrayAlpha = encodePng(2, 1, Buffer.from([40, 255, 0, 0]), { colorType: 4, bitDepth: 8 });
+  const decoded = await decodeImageToRgb(validGrayAlpha);
+  assert.deepEqual([...decoded.rgb], [40, 40, 40, 255, 255, 255]);
+
+  const invalidCases: Array<{ base: Buffer; bitDepth: number; label: string }> = [
+    {
+      base: encodePng(2, 1, Buffer.from([10, 20, 30, 40]), { colorType: 4 }),
+      bitDepth: 1,
+      label: 'colorType=4 bitDepth=1',
+    },
+    {
+      base: encodePng(2, 1, Buffer.from([0, 1]), { colorType: 3, palette: Buffer.from([10, 20, 30, 40, 50, 60]) }),
+      bitDepth: 0,
+      label: 'colorType=3 bitDepth=0',
+    },
+    {
+      base: encodePng(2, 1, Buffer.alloc(8, 0), { colorType: 6 }),
+      bitDepth: 255,
+      label: 'colorType=6 bitDepth=255',
+    },
+    {
+      base: encodePng(2, 1, Buffer.from([10, 20]), { colorType: 0 }),
+      bitDepth: 0,
+      label: 'colorType=0 bitDepth=0',
+    },
+    {
+      base: solidPng(2, 1, '#112233'),
+      bitDepth: 4,
+      label: 'colorType=2 bitDepth=4',
+    },
+  ];
+
+  for (const { base, bitDepth, label } of invalidCases) {
+    const mutated = Buffer.from(base);
+    mutated[24] = bitDepth;
+    await assert.rejects(
+      () => decodeImageToRgb(mutated),
+      /unsupported color type or bit depth/,
+      `expected decodeImageToRgb to reject ${label}`,
+    );
+    assert.throws(
+      () => readImageMeta(mutated),
+      /unsupported color type or bit depth/,
+      `expected readImageMeta to reject ${label}`,
+    );
+  }
 });

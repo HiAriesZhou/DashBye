@@ -188,18 +188,28 @@ const lastEdgeUpload = async (configPath: string): Promise<EdgeUploadRecord | nu
 
 type Planned = { combined: MultiPlan; workspace: LoadedWorkspace | null; remote: ReturnType<typeof publicDashboardState> | null };
 
+// Waits for every concurrent store task to settle before surfacing the first error,
+// so no browser launch or ego child process is abandoned mid-flight.
+async function settleAll<T extends readonly unknown[]>(
+  promises: { [K in keyof T]: Promise<T[K]> },
+): Promise<T> {
+  const results = await Promise.allSettled(promises);
+  for (const result of results) {
+    if (result.status === 'rejected') throw result.reason;
+  }
+  return results.map(result => (result as PromiseFulfilledResult<unknown>).value) as unknown as T;
+}
+
 // Plans every selected store concurrently and saves the plan (and the Chrome draft state read).
 async function buildPlans(args: Args, configPath: string, setup: ProjectSetup, stores: StoreId[]): Promise<Planned> {
-  const [chromePlanned, edgePlan, firefoxPlan] = await Promise.all([
+  const [chromePlanned, edgePlan, firefoxPlan] = await settleAll([
     stores.includes('chrome')
       ? (async () => {
           const workspace = await chromeWorkspace(args, configPath);
-          const [current, desired] = await Promise.all([
-            browserMode() === 'ego'
-              ? import('./ego-dashboard.js').then(({ readEgoDashboardState }) => readEgoDashboardState(workspace, { config: egoConfig() }))
-              : Promise.all([import('./dashboard-v2.js'), dashboardPage(args, workspace)]).then(([{ readDashboardState }, page]) => readDashboardState(page, workspace)),
-            createDesiredState(workspace),
-          ]);
+          const desired = await createDesiredState(workspace);
+          const current = browserMode() === 'ego'
+            ? await (await import('./ego-dashboard.js')).readEgoDashboardState(workspace, { config: egoConfig() })
+            : await (await import('./dashboard-v2.js')).readDashboardState(await dashboardPage(args, workspace), workspace);
           return {
             workspace,
             remote: publicDashboardState(current),
@@ -313,7 +323,8 @@ async function prepareChrome(args: Args, configPath: string, approved: Reconcili
     || approved.releaseHash !== workspace.release.hash) {
     throw new Error('plan is stale because the target, artifact, or resources changed; run dashbye plan again');
   }
-  const [desired, page] = await Promise.all([createDesiredState(workspace), dashboardPage(args, workspace)]);
+  const desired = await createDesiredState(workspace);
+  const page = await dashboardPage(args, workspace);
   return { workspace, desired, approved, page };
 }
 
@@ -404,7 +415,7 @@ async function executePlan(
     assertPlanWritable(approved.stores.chrome);
   }
   const setup = await loadProject(configPath);
-  const [chrome, edgeChecked, firefoxChecked] = await Promise.all([
+  const [chrome, edgeChecked, firefoxChecked] = await settleAll([
     run.includes('chrome') && approved.stores.chrome
       ? (async () => {
           const prepared = await prepareChrome(args, configPath, approved.stores.chrome!);

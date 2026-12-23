@@ -17,6 +17,11 @@ const VALID_PNG_DEPTHS: Record<number, readonly number[]> = {
   6: [8, 16],
 };
 
+export function isValidPngBitDepth(colorType: number, bitDepth: number): boolean {
+  const allowedDepths = VALID_PNG_DEPTHS[colorType];
+  return Boolean(allowedDepths && allowedDepths.includes(bitDepth));
+}
+
 function matchesPrefix(bytes: Uint8Array, prefix: readonly number[]): boolean {
   if (bytes.length < prefix.length) return false;
   for (let index = 0; index < prefix.length; index += 1) {
@@ -59,8 +64,7 @@ function readPngMeta(bytes: Uint8Array): ImageMeta {
   const filter = bytes[27]!;
   const interlace = bytes[28]!;
   if (width === 0 || height === 0) throw new Error('invalid PNG: empty dimensions');
-  const allowedDepths = VALID_PNG_DEPTHS[colorType];
-  if (!allowedDepths || !allowedDepths.includes(bitDepth)) {
+  if (!isValidPngBitDepth(colorType, bitDepth)) {
     throw new Error('invalid PNG: unsupported color type or bit depth');
   }
   if (compression !== 0 || filter !== 0 || (interlace !== 0 && interlace !== 1)) {
@@ -88,7 +92,8 @@ function readPngMeta(bytes: Uint8Array): ImageMeta {
 }
 
 function isSofMarker(marker: number): boolean {
-  return marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+  // Match DCT frame types supported by decodeJpeg (SOF0 baseline, SOF1 extended, SOF2 progressive).
+  return marker === 0xc0 || marker === 0xc1 || marker === 0xc2;
 }
 
 function readJpegMeta(bytes: Uint8Array): ImageMeta {
@@ -108,6 +113,8 @@ function readJpegMeta(bytes: Uint8Array): ImageMeta {
     }
     if (isSofMarker(marker)) {
       if (length < 8) throw new Error('invalid JPEG: truncated SOF segment');
+      const precision = bytes[offset + 2]!;
+      if (precision !== 8) throw new Error('invalid JPEG: unsupported sample precision');
       const height = uint16BE(bytes, offset + 3);
       const width = uint16BE(bytes, offset + 5);
       if (width === 0 || height === 0) throw new Error('invalid JPEG: empty dimensions');

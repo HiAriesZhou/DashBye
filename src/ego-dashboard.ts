@@ -322,7 +322,7 @@ const listingRaw = await page.evaluate(async ({ sel }) => {
 
   const fieldDisabledStates = Array.from(document.querySelectorAll('textarea, input[type="text"]'))
     .filter(visible)
-    .map(el => Boolean(el.disabled));
+    .map(el => Boolean(el.disabled) || el.closest('[aria-disabled]')?.getAttribute('aria-disabled') === 'true');
 
   return {
     description,
@@ -411,7 +411,7 @@ const privacyRaw = await page.evaluate(({ sel, dataLabels, certificationLabels }
 
   const fieldDisabledStates = Array.from(document.querySelectorAll('textarea, input[type="text"]'))
     .filter(visible)
-    .map(el => Boolean(el.disabled));
+    .map(el => Boolean(el.disabled) || el.closest('[aria-disabled]')?.getAttribute('aria-disabled') === 'true');
 
   return {
     singlePurpose: singlePurposeTa.value || '',

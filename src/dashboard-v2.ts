@@ -404,7 +404,11 @@ async function pendingReview(page: Page): Promise<boolean> {
 // In review, the Dashboard disables every listing and privacy text control.
 async function fieldsDisabled(page: Page): Promise<boolean> {
   const disabled = await page.locator('textarea, input[type="text"]').filter({ visible: true })
-    .evaluateAll(elements => elements.map(element => element.matches(':disabled')));
+    .evaluateAll(elements => elements.map(element => {
+      if (element.matches(':disabled')) return true;
+      const aria = element.closest('[aria-disabled]');
+      return aria?.getAttribute('aria-disabled') === 'true';
+    }));
   return fieldsLocked(disabled);
 }
 

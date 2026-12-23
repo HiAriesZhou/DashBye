@@ -1,4 +1,5 @@
 import { inflateSync } from 'node:zlib';
+import { isValidPngBitDepth } from './image-meta.js';
 
 export type DecodedRgbImage = {
   width: number;
@@ -135,6 +136,9 @@ function decodePng(bytes: Uint8Array): DecodedRgbImage {
 
   if (width === 0 || height === 0 || width * height > MAX_PIXELS) {
     throw new Error('invalid PNG: dimensions out of bounds');
+  }
+  if (!isValidPngBitDepth(colorType, bitDepth)) {
+    throw new Error('invalid PNG: unsupported color type or bit depth');
   }
   if (compression !== 0 || filterMethod !== 0 || (interlace !== 0 && interlace !== 1)) {
     throw new Error('invalid PNG: unsupported header options');
@@ -338,14 +342,22 @@ type JpegModule = {
 let jpegModulePromise: Promise<JpegModule> | null = null;
 
 function loadJpeg(): Promise<JpegModule> {
-  return (jpegModulePromise ??= import('jpeg-js').then(mod => (mod.default ?? mod) as unknown as JpegModule));
+  if (!jpegModulePromise) {
+    jpegModulePromise = import('jpeg-js')
+      .then(mod => (mod.default ?? mod) as unknown as JpegModule)
+      .catch(error => {
+        jpegModulePromise = null;
+        throw error;
+      });
+  }
+  return jpegModulePromise;
 }
 
 async function decodeJpeg(bytes: Uint8Array): Promise<DecodedRgbImage> {
   const jpeg = await loadJpeg();
   const decoded = jpeg.decode(bytes, {
     useTArray: true,
-    formatAsRGBA: true,
+    formatAsRGBA: false,
     maxResolutionInMP: 32,
     maxMemoryUsageInMB: 256,
   });
@@ -353,14 +365,11 @@ async function decodeJpeg(bytes: Uint8Array): Promise<DecodedRgbImage> {
   if (width <= 0 || height <= 0 || width * height > MAX_PIXELS) {
     throw new Error('invalid JPEG: dimensions out of bounds');
   }
-  const pixelCount = width * height;
-  const rgb = new Uint8Array(pixelCount * 3);
-  for (let i = 0, j = 0; i < pixelCount * 4; i += 4, j += 3) {
-    rgb[j] = data[i]!;
-    rgb[j + 1] = data[i + 1]!;
-    rgb[j + 2] = data[i + 2]!;
+  const expectedBytes = width * height * 3;
+  if (data.length !== expectedBytes) {
+    throw new Error('invalid JPEG: unexpected decoded pixel buffer size');
   }
-  return { width, height, rgb };
+  return { width, height, rgb: data };
 }
 
 export async function decodeImageToRgb(bytes: Uint8Array): Promise<DecodedRgbImage> {
