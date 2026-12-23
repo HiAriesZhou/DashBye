@@ -46,3 +46,19 @@ test('rejects ZIP artifacts without a root manifest', async () => {
   await writeFile(path, zipSync({ 'dist/manifest.json': strToU8(JSON.stringify(manifest)) }));
   await assert.rejects(loadArtifact(path), /root manifest\.json/);
 });
+
+test('rejects ZIP artifacts with a corrupt non-manifest entry', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dashbye-artifact-'));
+  const valid = Buffer.from(zipSync({
+    'manifest.json': strToU8(JSON.stringify(manifest)),
+    'content.js': strToU8('console.log("hello world ".repeat(40));'),
+  }, { level: 6 }));
+  // Corrupt the compression method of the second entry in the central directory header.
+  const firstCentral = valid.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  const secondCentral = valid.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]), firstCentral + 4);
+  assert.ok(secondCentral > firstCentral);
+  valid.writeUInt16LE(99, secondCentral + 10);
+  const path = join(directory, 'corrupt.zip');
+  await writeFile(path, valid);
+  await assert.rejects(loadArtifact(path), /artifact ZIP is invalid/);
+});

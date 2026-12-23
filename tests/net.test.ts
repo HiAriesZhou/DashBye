@@ -119,3 +119,10 @@ test('reports the original failure when both routes fail', async () => {
   await assert.rejects(net('https://addons.mozilla.org/'), /fetch failed/);
   assert.deepEqual(r.calls, ['proxy', 'direct']);
 });
+
+test('fails fast synchronously on a malformed proxy URL instead of falling back directly', () => {
+  assert.throws(
+    () => createNetFetch({ env: { HTTPS_PROXY: 'http://[::1' } }),
+    TypeError,
+  );
+});

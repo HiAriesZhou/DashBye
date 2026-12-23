@@ -28,6 +28,8 @@ function bypassed(url: string, env: Env): boolean {
 }
 
 const viaUndiciProxy = (proxy: string): typeof fetch => {
+  // Validate eagerly so malformed proxy URLs fail synchronously instead of falling back on GET/HEAD.
+  new URL(proxy);
   type UndiciClient = { fetch: typeof import('undici').fetch; dispatcher: InstanceType<typeof import('undici').ProxyAgent> };
   let clientPromise: Promise<UndiciClient> | null = null;
   return (async (input: string | URL | Request, init?: RequestInit) => {
