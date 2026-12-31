@@ -10,6 +10,6 @@ export function serializeSoftwareApplication({ description, url, image, author, 
     operatingSystem: 'macOS, Windows, Linux',
     image,
     sameAs: [repository],
-    author: { '@type': 'Person', name: 'AriesZhou', url: author },
+    author: { '@type': 'Person', name: 'WenXuan', url: author },
   }).replace(/</g, '\\u003c');
 }
