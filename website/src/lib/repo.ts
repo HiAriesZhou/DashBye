@@ -21,4 +21,5 @@ export const links = {
   validation: 'https://github.com/HiAriesZhou/DashBye/blob/main/docs/validation.md',
   security: 'https://github.com/HiAriesZhou/DashBye/blob/main/docs/security.md',
   author: 'https://x.com/AriesZhou',
+  footerAuthor: 'https://x.com/heywenxuan',
 };
