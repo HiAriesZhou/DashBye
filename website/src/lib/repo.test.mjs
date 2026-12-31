@@ -20,7 +20,6 @@ test('loads build metadata and both agent prompts without network access', async
   assert.equal(result.version, version);
   assert.deepEqual(result.promptLengths.map(length => length > 100), [true, true]);
   assert.equal(result.links.github, 'https://github.com/HiAriesZhou/DashBye');
-  assert.equal(result.links.author, 'https://x.com/AriesZhou');
-  assert.equal(result.links.footerAuthor, 'https://x.com/heywenxuan');
+  assert.equal(result.links.author, 'https://x.com/heywenxuan');
   assert.equal(result.requests, 0);
 });

@@ -65,7 +65,7 @@ const socialUrl = new URL(social.src, site).href;
     {social.attributes.height && <meta property="og:image:height" content={String(social.attributes.height)} />}
     <meta property="og:image:alt" content={t.meta.ogImageAlt} />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:creator" content="@AriesZhou" />
+    <meta name="twitter:creator" content="@heywenxuan" />
     {!noindex && softwareApplication && <script type="application/ld+json" set:html={serializeSoftwareApplication({
       description,
       url: canonical,

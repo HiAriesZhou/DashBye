@@ -6,7 +6,7 @@ const page = {
   description: 'A local CLI for browser extension releases.',
   url: 'https://dashbye.lol/zh/',
   image: 'https://dashbye.lol/_astro/dashbye-launch.png',
-  author: 'https://x.com/AriesZhou',
+  author: 'https://x.com/heywenxuan',
   repository: 'https://github.com/HiAriesZhou/DashBye',
 };
 
@@ -21,7 +21,7 @@ test('software metadata uses the page canonical and public author and repository
     operatingSystem: 'macOS, Windows, Linux',
     image: page.image,
     sameAs: [page.repository],
-    author: { '@type': 'Person', name: 'AriesZhou', url: page.author },
+    author: { '@type': 'Person', name: 'WenXuan', url: page.author },
   });
 });
 
